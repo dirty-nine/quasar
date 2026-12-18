@@ -1,0 +1,8 @@
+/target/
+/gen/schemas
+/binaries/*
+!/binaries/README.md
+# Written by scripts/fetch-sidecars.ps1
+/licenses/*
+!/licenses/README.md
+/tauri.sidecar-runtime.conf.json

@@ -1,0 +1,35 @@
+[package]
+name = "squeeze-app"
+version = "1.0.0"
+edition = "2021"
+description = "Squeeze desktop app: Tauri 2 shell over squeeze-service"
+
+[lib]
+name = "squeeze_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "quasar"
+path = "src/main.rs"
+
+[features]
+# Embed ui/dist and serve it over Tauri's custom protocol (production).
+# `cargo tauri build` turns this on through tauri/custom-protocol; a plain
+# `cargo build --release` must pass `--features custom-protocol` (a release
+# build without it does not compile, see src/lib.rs).
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+squeeze-core = { path = "../crates/core" }
+squeeze-service = { path = "../crates/service" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+tempfile = "3.27.0"

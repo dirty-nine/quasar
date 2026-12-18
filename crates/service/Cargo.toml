@@ -1,0 +1,26 @@
+[package]
+name = "squeeze-service"
+version = "0.1.0"
+edition = "2021"
+description = "Tauri-free command layer of Squeeze: run state machine, DTOs and events over squeeze-core"
+
+[lib]
+name = "squeeze_service"
+
+[dependencies]
+squeeze-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11.3"
+
+[features]
+# Fault-injection hooks in ServiceConfig, for this crate's tests only (enabled
+# through the self dev-dependency below; never in the app's build).
+test-hooks = []
+
+[dev-dependencies]
+squeeze-service = { path = ".", features = ["test-hooks"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff"] }
+filetime = "0.2.30"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile = "3.27.0"

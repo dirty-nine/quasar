@@ -1,0 +1,214 @@
+{
+  "schema": 1,
+  "comment": [
+    "Pinned Windows (x86_64) builds of every sidecar tool Squeeze runs (squeeze_core::tool::ALL_TOOLS).",
+    "Read by scripts/fetch-sidecars.ps1 and re-checked by scripts/verify-lock.sh.",
+    "A package whose sha256 is null is NOT verified: fetch-sidecars.ps1 refuses it unless -AllowUnverified is",
+    "passed, and then prints the hash it computed so it can be checked and written here. A sha256 that does not",
+    "match the download always stops the script and deletes the download.",
+    "verification: 'downloaded' = the exact bytes at 'url' were downloaded on 'verified_on' and 'sha256' is",
+    "their SHA-256 (verified_how says whether a publisher checksum was also compared; no signature was checked);",
+    "'url-not-verifiable' = the host could not be reached from the sandbox this lock was written in, so neither",
+    "the URL nor a hash is confirmed: check both on a networked machine before pinning;",
+    "'local-build' = no official Windows binary exists, the tool comes from -LocalToolDir (see 'build').",
+    "Never fill in a hash that was not computed from a download of exactly 'url'."
+  ],
+  "target": "x86_64-pc-windows-msvc",
+  "packages": [
+    {
+      "id": "ffmpeg",
+      "provides": {
+        "ffmpeg": "ffmpeg.exe",
+        "ffprobe": "ffprobe.exe"
+      },
+      "version": "7.1.1",
+      "url": "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-full_build.zip",
+      "archive": "zip",
+      "sha256": "d760e1b3574402ed18b4865851f87d87e73965a982e6453212df8621fed1c508",
+      "status": "VERIFIED-DOWNLOAD (SHA-256 computed from the GitHub release asset on 2026-12-17)",
+      "verification": "downloaded",
+      "verified_on": "2026-12-17",
+      "verified_how": "Downloaded 177650503 bytes from 'url' (GitHub release of GyanD/codexffmpeg, gyan.dev's official mirror) and hashed them here; archive contains ffmpeg-7.1.1-full_build/bin/ffmpeg.exe, bin/ffprobe.exe and LICENSE. gyan.dev's own .sha256 could not be fetched (host refused by the sandbox), so it was not cross-checked.",
+      "checksum_source": "gyan.dev publishes a .sha256 next to each package on https://www.gyan.dev/ffmpeg/builds/ (same file as the GyanD/codexffmpeg GitHub release)",
+      "runtime": [],
+      "license": "GPL-3.0-or-later (gyan.dev 'full' build is configured with --enable-gpl --enable-version3: libx264, libx265 and others are GPL). An LGPL-only build would lose libx264/libx265, which Squeeze needs to keep H.264/HEVC files in their codec.",
+      "license_files": [
+        "LICENSE"
+      ],
+      "source_offer": "https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz plus the build configuration printed by `ffmpeg -version`; GPL requires offering the corresponding source of every library in the build.",
+      "needs": "libx264, libx265, libvpx-vp9, libaom-av1 or libsvtav1, and the NVENC/QSV/AMF hardware encoders (all in the 'full' build)."
+    },
+    {
+      "id": "exiftool",
+      "provides": {
+        "exiftool": "exiftool(-k).exe"
+      },
+      "version": "13.69",
+      "url": "https://sourceforge.net/projects/exiftool/files/exiftool-13.69_64.zip/download",
+      "archive": "zip",
+      "sha256": "76a88a7bc13b0235b2d01f633cfb7964536ea9fe0dbafc2382a382b7d52d1c04",
+      "status": "VERIFIED-DOWNLOAD (SHA-256 computed from the SourceForge download on 2026-12-17; matches the publisher's checksums-13.69.txt)",
+      "verification": "downloaded",
+      "verified_on": "2026-12-17",
+      "verified_how": "Downloaded 11293343 bytes from 'url' (SourceForge redirects to master.dl.sourceforge.net) and hashed them here; the hash equals the SHA2-256 line in checksums-13.69.txt downloaded from the same SourceForge project. Archive contains exiftool-13.69_64/exiftool(-k).exe and exiftool-13.69_64/exiftool_files/. 13.10 (the earlier pin) is no longer at the SourceForge root (404); the root lists only recent releases, so this URL may move once 13.69 is superseded — then pin a newer release the same way.",
+      "checksum_source": "checksums-<version>.txt next to the zip on SourceForge (https://sourceforge.net/projects/exiftool/files/) and https://exiftool.org/checksums.txt",
+      "runtime": [
+        "exiftool_files"
+      ],
+      "rename_note": "The Windows build is named 'exiftool(-k).exe'; the '(-k)' makes it wait for a key press, so the script installs it as exiftool.exe. It needs the 'exiftool_files' folder (Perl runtime) next to it, which is bundled as a resource at the install root.",
+      "license": "Artistic-1.0-Perl OR GPL-1.0-or-later (same terms as Perl); the bundled Perl runtime in exiftool_files is under the same terms.",
+      "license_files": [
+        "LICENSE",
+        "Licenses_Strawberry_Perl.zip"
+      ],
+      "license_text_url": "https://exiftool.org/#license"
+    },
+    {
+      "id": "libjpeg-turbo",
+      "provides": {
+        "cjpeg": "cjpeg.exe",
+        "djpeg": "djpeg.exe",
+        "jpegtran": "jpegtran.exe"
+      },
+      "version": "3.1.0",
+      "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.0/libjpeg-turbo-3.1.0-vc64.exe",
+      "archive": "nsis-7z",
+      "sha256": "49fd0295245cda636bae079f0258c751c1adec4794dbba29274c620c1c10a9b0",
+      "status": "VERIFIED-DOWNLOAD (SHA-256 computed from the GitHub release asset on 2026-12-17; the release signature was not checked)",
+      "verification": "downloaded",
+      "verified_on": "2026-12-17",
+      "verified_how": "Downloaded 1979672 bytes from 'url' and hashed them here (the earlier '-vc-x64.exe' name was wrong, 404). 7-Zip lists bin/cjpeg.exe, bin/djpeg.exe, bin/jpegtran.exe, bin/jpeg62.dll, doc/LICENSE.md and doc/README.ijg inside the NSIS installer.",
+      "checksum_source": "The release is signed (see the .sig/.asc files and https://libjpeg-turbo.org/Downloads/DigitalSignatures); compute the SHA256 after checking the signature.",
+      "runtime": [
+        "jpeg62.dll"
+      ],
+      "stand_in_note": "Squeeze's plan names mozjpeg. mozjpeg publishes no official Windows binaries, so libjpeg-turbo's cjpeg/djpeg/jpegtran stand in (same command line; output somewhat larger than mozjpeg at equal quality). To ship mozjpeg instead, build it (CMake + MSVC), put cjpeg.exe/djpeg.exe/jpegtran.exe (+ jpeg62.dll if not static) in -LocalToolDir and change 'url' to null and 'build' accordingly.",
+      "license": "IJG License + BSD-3-Clause (libjpeg-turbo) + Zlib (SIMD code). The IJG license requires the statement 'this software is based in part on the work of the Independent JPEG Group' in the documentation (see THIRD_PARTY.md).",
+      "license_files": [
+        "LICENSE.md",
+        "README.ijg"
+      ]
+    },
+    {
+      "id": "oxipng",
+      "provides": {
+        "oxipng": "oxipng.exe"
+      },
+      "version": "9.1.5",
+      "url": "https://github.com/shssoichiro/oxipng/releases/download/v9.1.5/oxipng-9.1.5-x86_64-pc-windows-msvc.zip",
+      "archive": "zip",
+      "sha256": "d53981683d8b76f3f3e45410158b4bc3bd78f7d936e3620de4b1ea56c9dffa38",
+      "status": "VERIFIED-DOWNLOAD (SHA-256 computed from the GitHub release asset on 2026-12-17)",
+      "verification": "downloaded",
+      "verified_on": "2026-12-17",
+      "verified_how": "Downloaded 561630 bytes from 'url' and hashed them here; archive contains oxipng-9.1.5-x86_64-pc-windows-msvc/oxipng.exe and LICENSE.txt. GitHub's per-asset digest could not be read (API access refused in the sandbox), so it was not cross-checked.",
+      "checksum_source": "GitHub shows a SHA256 digest for each release asset (release page, or `gh release view v9.1.5 -R shssoichiro/oxipng --json assets`).",
+      "runtime": [],
+      "license": "MIT",
+      "license_files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "id": "pngquant",
+      "provides": {
+        "pngquant": "pngquant.exe"
+      },
+      "version": "3.x (unversioned download)",
+      "url": "https://pngquant.org/pngquant-windows.zip",
+      "archive": "zip",
+      "sha256": null,
+      "status": "UNVERIFIED — URL not verifiable from the CI sandbox (host refused); fill in on a networked machine",
+      "verification": "url-not-verifiable",
+      "verified_on": null,
+      "verified_how": "pngquant.org was refused by the sandbox proxy, so neither the URL nor the archive layout was checked. The URL is the one pngquant.org links for Windows, but it is UNVERSIONED: the same URL may serve a different build later. Download it on a networked machine, run `pngquant --version`, record that as 'version', and pin the hash; a later different file then fails the check instead of slipping in.",
+      "checksum_source": "pngquant.org publishes no checksum. The URL is not versioned: pin the hash you downloaded and record `pngquant --version` here; a later different file then fails the check instead of slipping in.",
+      "runtime": [],
+      "license": "GPL-3.0-or-later (pngquant 3.x / libimagequant; a commercial licence is also offered by the author).",
+      "license_files": [
+        "COPYRIGHT",
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "libwebp",
+      "provides": {
+        "cwebp": "cwebp.exe"
+      },
+      "version": "1.6.0",
+      "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0-windows-x64.zip",
+      "archive": "zip",
+      "sha256": "48886f506b21f62e4661f0f4cbfca19800897c385128e8902542d29a950c93f1",
+      "status": "VERIFIED-DOWNLOAD (SHA256 computed from the official URL on 2026-12-16; the .asc PGP signature next to it was not checked)",
+      "verification": "downloaded",
+      "verified_on": "2026-12-16",
+      "verified_how": "Downloaded from 'url' on 2026-12-16 and hashed in the sandbox; the .asc PGP signature next to it was not checked.",
+      "checksum_source": "libwebp-1.6.0-windows-x64.zip.asc (PGP signature) on the same host",
+      "runtime": [],
+      "license": "BSD-3-Clause plus Google's additional patent grant (PATENTS). The Windows zip contains no licence file: the texts come from the source tag (license_text_url).",
+      "license_files": [],
+      "license_text_url": "https://chromium.googlesource.com/webm/libwebp/+/refs/tags/v1.6.0/COPYING and .../PATENTS"
+    },
+    {
+      "id": "gifsicle",
+      "provides": {
+        "gifsicle": "gifsicle.exe"
+      },
+      "version": "1.95",
+      "url": "https://eternallybored.org/misc/gifsicle/releases/gifsicle-1.95-win64.zip",
+      "archive": "zip",
+      "sha256": null,
+      "status": "UNVERIFIED — URL not verifiable from the CI sandbox (host refused); fill in on a networked machine",
+      "verification": "url-not-verifiable",
+      "verified_on": null,
+      "verified_how": "eternallybored.org was refused by the sandbox proxy (HTTP 403 connect_rejected), so neither the URL nor the archive layout was checked; the URL follows that site's published naming and must be confirmed (and the hash pinned) on a networked machine.",
+      "checksum_source": "No published checksum (third-party Windows build linked from https://www.lcdf.org/gifsicle/). Alternatively build from source (MSYS2: pacman -S mingw-w64-ucrt-x86_64-gifsicle) and use -LocalToolDir.",
+      "runtime": [],
+      "license": "GPL-2.0-only",
+      "license_files": [
+        "COPYING"
+      ]
+    },
+    {
+      "id": "libheif",
+      "provides": {
+        "heif-enc": "heif-enc.exe",
+        "heif-dec": "heif-dec.exe"
+      },
+      "version": "1.19 or later (heif-dec appeared in 1.18)",
+      "url": null,
+      "archive": "local",
+      "sha256": null,
+      "status": "LOCAL-BUILD — no official Windows binaries",
+      "verification": "local-build",
+      "verified_on": null,
+      "verified_how": "No official Windows binary to download or hash; fetch-sidecars.ps1 records the SHA-256 of every file it copies from -LocalToolDir in src-tauri/binaries/sidecars.manifest.json.",
+      "build": "MSYS2 UCRT64: `pacman -S mingw-w64-ucrt-x86_64-libheif mingw-w64-ucrt-x86_64-ntldd`; copy heif-enc.exe and heif-dec.exe from C:\\msys64\\ucrt64\\bin into the -LocalToolDir folder together with every DLL `ntldd -R heif-enc.exe heif-dec.exe` lists under C:\\msys64\\ucrt64\\bin (libheif, libde265, libx265, libaom, libdav1d, libjpeg, libpng, zlib, libgcc_s_seh, libstdc++, libwinpthread, ...). vcpkg (`vcpkg install libheif[hevc]:x64-windows`) is the MSVC alternative.",
+      "runtime": [
+        "*.dll"
+      ],
+      "license": "libheif library LGPL-3.0-or-later; heif-enc/heif-dec example programs MIT. Linked codecs: libde265 LGPL-3.0, x265 GPL-2.0-or-later (encoding HEIC needs it), libaom BSD-2-Clause, dav1d BSD-2-Clause. MinGW runtime: libstdc++/libgcc GPL-3.0 with the GCC Runtime Library Exception, winpthreads MIT. LGPL: the DLLs are shipped as separate, replaceable files.",
+      "license_files": []
+    },
+    {
+      "id": "libtiff",
+      "provides": {
+        "tiffcp": "tiffcp.exe"
+      },
+      "version": "4.7 or later",
+      "url": null,
+      "archive": "local",
+      "sha256": null,
+      "status": "LOCAL-BUILD — no official Windows binaries",
+      "verification": "local-build",
+      "verified_on": null,
+      "verified_how": "No official Windows binary to download or hash; fetch-sidecars.ps1 records the SHA-256 of every file it copies from -LocalToolDir in src-tauri/binaries/sidecars.manifest.json.",
+      "build": "MSYS2 UCRT64: `pacman -S mingw-w64-ucrt-x86_64-libtiff`; copy tiffcp.exe and the DLLs `ntldd -R tiffcp.exe` lists (libtiff, libjpeg, zlib, liblzma, libzstd, libwebp, libdeflate, libLerc, libjbig, ...) into the -LocalToolDir folder.",
+      "runtime": [
+        "*.dll"
+      ],
+      "license": "libtiff licence (BSD-like, keep the copyright notice); dependencies under their own permissive licences (zlib, xz public domain/0BSD, zstd BSD, libwebp BSD, libdeflate MIT).",
+      "license_files": []
+    }
+  ]
+}

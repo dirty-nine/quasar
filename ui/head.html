@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quasar</title>
+<style>
+  :root { --g1: #ffb36b; --g2: #ff5c8a; --g3: #9a6bff; --grad: linear-gradient(115deg, var(--g1), var(--g2) 52%, var(--g3)); --ink: #f6efe8; --dim: #f6efe8b3; --faint: #f6efe875;
+    --glass: linear-gradient(150deg, #ffffff2a, #ffffff0a 60%, #ffffff12); --edge: inset 0 1px 0 #ffffff59, inset 0 -1px 0 #ffffff12, inset 1px 0 0 #ffffff1f, 0 24px 60px #000a; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #020207; color: var(--ink); font: 300 17px/1.4 "Nirmala UI", "Segoe UI", sans-serif; letter-spacing: .04em; padding: 18px 10px 40px; overflow: hidden; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; letter-spacing: .01em; }
+  button:focus-visible, input:focus-visible + i, input:focus-visible + span { outline: 2px solid #ffffffcc; outline-offset: 3px; }
+  #fit { margin: 0 auto; }
+  #win { width: 900px; height: 620px; position: relative; overflow: hidden; border-radius: 22px; background: #030308; box-shadow: 0 0 0 1px #ffffff1a, 0 40px 100px #000; transform-origin: 0 0; }
+  canvas { position: absolute; inset: 0; width: 900px; height: 620px; }
+  #c2 { opacity: 0; }
+  .glass { background: var(--glass); backdrop-filter: blur(28px) saturate(1.9) brightness(1.05); -webkit-backdrop-filter: blur(28px) saturate(1.9) brightness(1.05); box-shadow: var(--edge); border: 1px solid #ffffff1f; }
+  .fade { transition: opacity .45s ease, transform .55s cubic-bezier(.2, .8, .2, 1), visibility .45s; }
+  .hide { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(10px) scale(.98); }
+  /* buttons */
+  .btn { position: relative; padding: 13px 30px; border-radius: 99px; font-weight: 300; font-size: 18px; letter-spacing: .02em; color: #1b0b14; background: var(--grad); box-shadow: inset 0 1px 0 #fff9, inset 0 -8px 16px #ff3d7a55, 0 10px 34px #ff5c8a66, 0 0 0 1px #ffffff40; transition: transform .2s, box-shadow .2s, filter .2s; }
+  .btn:hover { transform: translateY(-1px) scale(1.02); filter: brightness(1.08); box-shadow: inset 0 1px 0 #fff9, inset 0 -8px 16px #ff3d7a55, 0 14px 44px #ff5c8a99, 0 0 0 1px #ffffff55; }
+  .btn:active { transform: scale(.98); }
+  .btn.sec { color: var(--ink); background: var(--glass); backdrop-filter: blur(20px); box-shadow: var(--edge); font-weight: 300; }
+  .btn.sm { padding: 8px 18px; font-size: 14px; }
+  .txt { font-size: 14px; color: var(--faint); padding: 6px 10px; border-radius: 8px; transition: color .2s; letter-spacing: .02em; }
+  .txt:hover { color: var(--ink); } .txt:disabled { opacity: .5; cursor: default; }
+  /* top + dock */
+  #top { position: absolute; top: 16px; right: 16px; z-index: 4; }
+  .pill { display: flex; align-items: center; gap: 9px; padding: 9px 16px 9px 13px; border-radius: 99px; font-size: 15px; font-weight: 300; letter-spacing: .03em; }
+  .pill svg { width: 17px; height: 17px; opacity: .9; }
+  #dock { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 7px 10px; border-radius: 99px; white-space: nowrap; font-size: 14.5px; }
+  #dock .sep { width: 1px; height: 22px; background: #ffffff26; margin: 0 6px; }
+  .chip { display: flex; align-items: center; gap: 9px; padding: 5px 12px; border-radius: 99px; cursor: pointer; letter-spacing: .02em; color: var(--dim); }
+  .chip:hover { color: var(--ink); background: #ffffff10; }
+  /* switch */
+  .sw input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .sw i { display: block; position: relative; width: 38px; height: 23px; border-radius: 23px; background: #ffffff26; box-shadow: inset 0 1px 2px #0006, inset 0 0 0 1px #ffffff1c; transition: background .25s, box-shadow .25s; flex: none; }
+  .sw i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px; border-radius: 50%; background: linear-gradient(#fff, #e6dfe8); box-shadow: 0 2px 6px #0008, inset 0 -1px 2px #0002; transition: transform .28s cubic-bezier(.3, 1.4, .5, 1); }
+  .sw input:checked + i { background: var(--grad); box-shadow: inset 0 1px 0 #fff6, 0 0 16px #ff5c8a77; }
+  .sw input:checked + i::after { transform: translateX(15px); }
+  /* panels */
+  .card { position: absolute; left: 50%; bottom: 62px; translate: -50% 0; z-index: 5; width: 440px; padding: 24px 26px 18px; border-radius: 28px; text-align: center; }
+  .card h2 { font-weight: 300; font-size: 28px; letter-spacing: .05em; }
+  .card p { color: var(--dim); font-size: 15px; margin-top: 4px; }
+  .card .bar { height: 5px; border-radius: 5px; background: #ffffff1c; margin: 16px 18px 6px; overflow: hidden; }
+  .card .bar b { display: block; height: 100%; width: 0; background: var(--grad); border-radius: 5px; box-shadow: 0 0 14px #ff5c8aaa; }
+  .card .acts { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 16px; }
+  .card .more { margin-top: 12px; display: flex; justify-content: center; gap: 4px; }
+  .cap { font-size: 12.5px; font-weight: 300; color: var(--faint); letter-spacing: .02em; line-height: 1.35; }
+  #bye { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; text-align: center; background: #02020add; backdrop-filter: blur(14px); }
+  #bye h2 { font-weight: 300; font-size: 30px; letter-spacing: .06em; } #bye p { color: var(--dim); margin-bottom: 18px; }
+  /* options */
+  aside { position: absolute; top: 12px; bottom: 12px; right: 12px; width: 340px; z-index: 8; border-radius: 28px; padding: 22px 22px 20px; overflow: auto; scrollbar-width: none; background: linear-gradient(160deg, #ffffff2e, #ffffff0c 55%, #ffffff16); }
+  aside::-webkit-scrollbar { display: none; }
+  aside header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  aside h2 { font-weight: 300; font-size: 26px; letter-spacing: .05em; }
+  .x { width: 30px; height: 30px; border-radius: 50%; background: #ffffff1f; box-shadow: inset 0 1px 0 #ffffff40; font-size: 16px; line-height: 30px; }
+  .x:hover { background: #ffffff33; }
+  h3 { font-size: 11.5px; font-weight: 300; letter-spacing: .16em; text-transform: uppercase; color: var(--faint); margin: 20px 2px 8px; }
+  .seg { display: flex; padding: 3px; border-radius: 14px; background: #00000040; box-shadow: inset 0 1px 3px #0008, inset 0 0 0 1px #ffffff14; }
+  .seg label { flex: 1; text-align: center; cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; width: 1px; }
+  .seg span { display: block; padding: 8px 4px; border-radius: 11px; font-size: 14px; color: var(--dim); transition: background .25s, color .25s, box-shadow .25s; }
+  .seg input:checked + span { color: #1b0b14; font-weight: 300; background: var(--grad); box-shadow: inset 0 1px 0 #fff9, 0 4px 16px #ff5c8a55; }
+  #qcap { margin: 8px 4px 0; min-height: 34px; }
+  #detail { max-height: 0; opacity: 0; overflow: hidden; transition: max-height .4s ease, opacity .3s; }
+  #detail.on { max-height: 160px; opacity: 1; }
+  .rng { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 4px 4px; font-size: 15px; } .rng b { font-weight: 300; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 5px; border-radius: 5px; background: linear-gradient(90deg, var(--g1), var(--g2) calc(var(--v, 50%) * .6), #ffffff22 var(--v, 50%)); outline: none; margin: 8px 0 2px; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(#fff, #e6dfe8); box-shadow: 0 2px 8px #000a, 0 0 0 1px #fff4; cursor: grab; }
+  .row { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 11px 4px; border-bottom: 1px solid #ffffff12; cursor: pointer; }
+  .row:last-child { border: 0; } .row > div { min-width: 0; } .row .l { font-size: 15.5px; letter-spacing: .01em; }
+  .row .cap { margin-top: 2px; }
+  .ends { display: flex; justify-content: space-between; }
+  /* three fonts, three jobs: display / interface / captions. All thin, all spaced out, nothing bold. */
+  .card h2, #bye h2, aside h2 { font-family: Candara, "Segoe UI", sans-serif; font-weight: 300; letter-spacing: .09em; filter: url(#rs); }
+  .cap, h3, .card p, #bye p, .txt, .rng span, .ends { font-family: "Leelawadee UI", "Nirmala UI", sans-serif; font-weight: 300; letter-spacing: .06em; }
+  .btn, .pill, .chip, .seg span { letter-spacing: .06em; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rm" x="-5%" y="-10%" width="110%" height="120%"><feGaussianBlur stdDeviation=".8"/><feComponentTransfer><feFuncA type="linear" slope="12" intercept="-5"/></feComponentTransfer></filter><filter id="rs" x="-5%" y="-10%" width="110%" height="120%"><feGaussianBlur stdDeviation=".45"/><feComponentTransfer><feFuncA type="linear" slope="10" intercept="-4"/></feComponentTransfer></filter></svg>
+<div id="fit"><div id="win" data-state="idle">
+  <canvas id="gl" aria-hidden="true"></canvas>
+  <canvas id="c2" width="1800" height="1240" role="button" tabindex="0" aria-label="Start compressing"></canvas>
+
+  <div id="top" class="fade"><button class="pill glass" data-opt><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Options</button></div>
+
+  <div id="dock" class="glass fade">
+    <button class="chip" data-pick><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span id="folder">Pictures</span></button>
+    <span class="sep"></span>
+    <label class="chip sw"><input type="checkbox" id="dq" checked><i></i>Perfect quality</label>
+    <label class="chip sw"><input type="checkbox" checked id="tp"><i></i>Photos</label>
+    <label class="chip sw"><input type="checkbox" checked id="tv"><i></i>Videos</label>
+    <label class="chip sw"><input type="checkbox" checked data-safe><i></i>Safety copy</label>
+  </div>
+
+  <div id="paused" class="card glass fade hide">
+    <h2>Paused</h2>
+    <p id="ptxt"></p>
+    <div class="bar"><b id="pbar"></b></div>
+    <div class="acts"><button class="btn" data-resume>Resume</button><button class="btn sec" data-exit>Save and exit</button></div>
+    <div class="more"><button class="txt" data-cancel>Cancel and restore originals</button></div>
+  </div>
+
+  <div id="done" class="card glass fade hide">
+    <h2 id="dh"></h2>
+    <p id="dsub"></p>
+    <div class="acts"><button class="btn" data-new>Compress something new</button></div>
+    <div class="more"><button class="txt" data-free>Delete safety copy</button><button class="txt" data-undo>Undo</button></div>
+    <p class="cap" id="dcap" style="margin-top:2px"></p>
+  </div>
+
+  <div id="bye" class="fade hide"><h2>Saved. See you soon.</h2><p id="btxt">Reopen quasar and it picks up right where it stopped.</p><button class="btn sec sm" data-reopen>Reopen quasar</button></div>
+
+  <aside class="glass fade hide" id="opts" aria-label="Options">
+    <header><h2>Options</h2><button class="x" data-close aria-label="Close">✕</button></header>
+    <h3>How small</h3>
+    <div class="seg" id="mode">
+      <label><input type="radio" name="q" value="lossless" checked><span>Perfect</span></label>
+      <label><input type="radio" name="q" value="invisible"><span>Invisible</span></label>
+      <label><input type="radio" name="q" value="smallest"><span>Smallest</span></label>
+    </div>
+    <p class="cap" id="qcap"></p>
+    <div id="detail">
+      <div class="rng"><span>Detail kept</span><b id="qv">85</b></div>
+      <input type="range" id="qr" min="30" max="95" value="85" aria-label="Detail kept">
+      <div class="cap ends"><span>smaller files</span><span>sharper</span></div>
+      <p class="cap" style="margin-top:6px">Only used by Smallest. Around 85 is a good balance; below 70 you may start to see softness.</p>
+    </div>
+    <h3>What to include</h3>
+    <label class="row"><div><div class="l">Folders inside folders</div><div class="cap">Also compresses everything in subfolders.</div></div><span class="sw"><input type="checkbox" checked id="o-rec"><i></i></span></label>
+    <label class="row"><div><div class="l">Videos to HEVC</div><div class="cap">A newer video format, often half the size. Some older players can't open it.</div></div><span class="sw"><input type="checkbox" id="o-hevc"><i></i></span></label>
+    <h3>Cleanup</h3>
+    <label class="row"><div><div class="l">Remove GPS location</div><div class="cap">Strips where each photo was taken. Handy before you share them.</div></div><span class="sw"><input type="checkbox" id="o-gps"><i></i></span></label>
+    <label class="row"><div><div class="l">Drop iPhone HDR and depth</div><div class="cap">Removes the hidden extra layers iPhones add. Saves space, but Portrait-mode editing stops working.</div></div><span class="sw"><input type="checkbox" id="o-hdr"><i></i></span></label>
+    <h3>Safety</h3>
+    <label class="row"><div><div class="l">Keep a safety copy</div><div class="cap">Zips your originals first. It takes up space until you delete it.</div></div><span class="sw"><input type="checkbox" checked id="so"><i></i></span></label>
+  </aside>
+</div></div>
+@@SCRIPT@@

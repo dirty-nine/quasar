@@ -1,0 +1,329 @@
+/* ---------- quasar: the interface, driven by the engine ----------
+   Everything the person sees is the approved horizon design. This file only decides WHEN engine calls happen
+   (the existing clicks) and feeds REAL numbers into the same values the animation already keys off:
+   pd (progress shown), E (eased), view.num/unit (the big counter). */
+const els = { top: $('#top'), dock: $('#dock'), paused: $('#paused'), done: $('#done'), bye: $('#bye'), opts: $('#opts') };
+const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const vis = (el, on) => el.classList.toggle('hide', !on);
+let last = performance.now(), T = 0;
+
+/* ---------- numbers ---------- */
+const GIB = 1024 ** 3, MIB = 1024 ** 2;
+function fmt(b) {
+  b = Math.max(0, b);
+  if (b < 1024) return { num: '0.0', unit: 'GB' };
+  if (b >= GIB) return { num: (b / GIB).toFixed(1), unit: 'GB' };
+  if (b >= MIB) return { num: (b / MIB).toFixed(b >= 100 * MIB ? 0 : 1), unit: 'MB' };
+  return { num: String(Math.round(b / 1024)), unit: 'KB' };
+}
+const fmtS = b => { const f = fmt(b); return `${f.num} ${f.unit}`; };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/* ---------- state ---------- */
+const F = { folder: null, seq: 0, scan: null, scanning: null, before: 0, run: null, summary: null, busy: false, optOutOk: false, cancelling: null, finishing: false, undoPct: null, freeArmed: 0, resume: null };
+let S = { images: true, videos: true, recursive: true, mode: 'Lossless', min_gain_pct: 5, quality_threshold: null, backup: true, strip_metadata: false, video_codec_upgrade: false, include_raw: false, enabled_techniques: [], heic_drop_auxiliary: false }, pd = 0, pt = 0, shown = 0, shownTarget = 0, saveTimer = 0, scanTimer = 0;
+const msg = t => { view.idleSub = t || 'Looks exactly the same afterwards'; };
+const errText = e => ({
+  busy: 'quasar is busy for a moment. Try again.',
+  bad_folder: "That folder can't be opened. Pick another one.",
+  backup_failed: /space/i.test(e.message) ? 'Not enough free space for the safety copy. Nothing was changed.' : "Couldn't make the safety copy, so nothing was changed.",
+  no_backup: "Couldn't make the safety copy, so nothing was changed.",
+  undo_unavailable: "The safety copy isn't there any more, so nothing was restored.",
+  restore_failed: "Couldn't restore the originals. Nothing was changed.",
+  cancelled: 'Stopped. Nothing was changed.',
+  not_resumable: 'That run can no longer be picked up. Start again.',
+})[e.code] || 'Something went wrong. Nothing was changed.';
+
+/* ---------- screens ---------- */
+function setState(s) {
+  state = s; tw = 0; $('#win').dataset.state = s;
+  vis(els.top, s === 'idle'); vis(els.dock, s === 'idle'); vis(els.paused, s === 'paused'); vis(els.done, s === 'done'); vis(els.bye, s === 'exited');
+  if (s !== 'idle') els.opts.classList.add('hide');
+  c2.style.cursor = s === 'idle' || s === 'working' ? 'pointer' : 'default';
+  c2.setAttribute('aria-label', s === 'idle' ? 'Start compressing' : s === 'working' ? 'Pause compression' : 'Compression paused');
+}
+const pct = () => { const r = F.run; return r && r.total ? Math.round(r.done / r.total * 100) : 0; };
+const mapP = (done, total) => (total ? 0.05 + 0.95 * Math.min(1, done / total) : 0.05);
+function pausedCard(text) {
+  const r = F.run || { done: 0, total: 0, saved: 0 };
+  $('#ptxt').textContent = text || `${pct()}% done  ·  ${r.saved > 1024 ? fmtS(r.saved) + ' saved so far' : 'nothing saved yet'}`;
+  $('#pbar').style.width = pct() + '%';
+  $('#btxt').textContent = `Reopen quasar and it picks up at ${pct()}%.`;
+  const cancel = document.querySelector('[data-cancel]'); cancel.disabled = false; cancel.textContent = 'Cancel and restore originals';
+  vis(cancel, r.backup !== false);
+}
+function idleView() {
+  if (state !== 'idle') return;
+  if (F.scanning || !F.scan) { view.num = '…'; view.unit = 'GB'; return; }
+  const f = fmt(eligible()); view.num = f.num; view.unit = f.unit;
+}
+function eligible() {
+  if (!F.scan || !S) return 0;
+  return F.scan.by_kind.reduce((n, k) => n + (k.kind === 'image' && S.images || k.kind === 'video' && S.videos ? k.bytes : 0), 0);
+}
+
+/* ---------- folder + scan ---------- */
+const base = p => { const m = String(p).replace(/[\\/]+$/, '').split(/[\\/]/); return m[m.length - 1] || p; };
+async function chooseFolder(path) {
+  const my = ++F.seq;
+  F.folder = path; F.scan = null; F.resume = null; F.optOutOk = false; LS.set('quasar.folder', path);
+  $('#folder').textContent = base(path); msg(); idleView();
+  const r = await API.findResumable(path).catch(() => null);
+  if (my !== F.seq) return;
+  if (r && state === 'idle') { showResume(r); doScan(my); return; }
+  doScan(my);
+}
+function doScan(my = F.seq) {
+  clearTimeout(scanTimer);
+  const folder = F.folder; if (!folder) return Promise.resolve();
+  const p = API.scanFolder(folder, S.recursive).then(rep => {
+    if (my !== F.seq || folder !== F.folder) return;
+    F.scan = rep; F.scanning = null;
+    if (state === 'idle') { if (!eligible()) msg('Nothing here to shrink. Pick another folder.'); idleView(); }
+    if (F.resume && state === 'paused') { F.before = eligible() + F.resume.saved_bytes; shown = shownTarget = Math.max(0, F.before - F.resume.saved_bytes); }
+  }).catch(e => {
+    if (my !== F.seq) return;
+    F.scan = null; F.scanning = null; msg(errText(e)); idleView();
+  });
+  F.scanning = p; idleView(); return p;
+}
+const rescanSoon = () => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { F.seq++; doScan(F.seq); }, 350); };
+async function pickFolder() {
+  if (state !== 'idle' || F.busy) return;
+  try { const p = await API.pickFolder(); if (p) await chooseFolder(p); } catch (e) { msg(errText(e)); }
+}
+
+/* ---------- settings ---------- */
+const modeVal = () => document.querySelector('#mode input:checked').value;
+function collect() {
+  return { ...S, images: $('#tp').checked, videos: $('#tv').checked, recursive: $('#o-rec').checked,
+    mode: modeVal() === 'lossless' ? 'Lossless' : modeVal() === 'invisible' ? 'VisuallyLossless' : { Lossy: { quality: +qr.value } }, quality_threshold: null,
+    video_codec_upgrade: $('#o-hevc').checked, strip_metadata: $('#o-gps').checked, heic_drop_auxiliary: $('#o-hdr').checked, backup: $('#so').checked };
+}
+function applyUi(s, keepBackup) {
+  $('#tp').checked = s.images; $('#tv').checked = s.videos; $('#o-rec').checked = s.recursive;
+  $('#o-hevc').checked = s.video_codec_upgrade; $('#o-gps').checked = s.strip_metadata; $('#o-hdr').checked = s.heic_drop_auxiliary;
+  const m = s.mode, v = m === 'Lossless' ? 'lossless' : m === 'VisuallyLossless' ? 'invisible' : 'smallest';
+  if (v === 'smallest') qr.value = Math.min(95, Math.max(30, m.Lossy.quality)); qsync();
+  document.querySelector(`#mode input[value=${v}]`).checked = true; mode(v);
+  if (!keepBackup) { $('#so').checked = $('[data-safe]').checked = s.backup; }
+}
+function onSettings(rescan) {
+  S = collect(); F.optOutOk = false; if (state === 'idle') { msg(); idleView(); }
+  clearTimeout(saveTimer); saveTimer = setTimeout(() => API.saveSettings({ ...S, backup: true }).catch(() => {}), 400);   // a safety-copy opt-out is per run and never saved
+  if (rescan) rescanSoon();
+}
+
+/* ---------- one click: scan if needed, safety copy, compress ---------- */
+async function startFlow() {
+  if (F.busy) return;
+  S = collect(); msg();
+  if (!F.folder) { msg('Choose a folder first.'); return; }
+  if (!S.images && !S.videos) { msg('Turn on Photos or Videos first.'); return; }
+  if (!S.backup && !F.optOutOk) { F.optOutOk = true; msg('No safety copy means no undo. Click again to go ahead.'); return; }
+  F.busy = true; F.run = { phase: 'scan', live: true, done: 0, total: 0, saved: 0, backup: S.backup }; F.summary = null; F.finishing = false;
+  pd = pt = 0; view.workSub = 'Looking through your folder'; setState('working');
+  try {
+    if (F.scanning) await F.scanning;
+    if (!F.scan) throw Object.assign(new Error('scan'), { code: 'bad_folder' });
+    F.before = eligible();
+    if (!F.before) { F.run = null; setState('idle'); msg('Nothing here to shrink. Pick another folder.'); idleView(); return; }
+    shown = shownTarget = F.before; F.run.phase = 'backup'; view.workSub = S.backup ? 'Saving originals, then compressing' : 'Compressing';
+    API.saveSettings({ ...S, backup: true }).catch(() => {});
+    const r = await API.startRun(F.folder, S, S.backup);
+    if (F.run) { F.run.total = r.total_files; F.run.phase = 'run'; view.workSub = 'Compressing'; }
+  } catch (e) {
+    if (F.finishing || state === 'done') return;
+    F.run = null; pd = pt = 0; setState('idle');
+    if (e.code === 'resumable_exists') { const r = await API.findResumable(F.folder).catch(() => null); if (r) { showResume(r); return; } }
+    msg(errText(e)); idleView();
+  } finally { F.busy = false; }
+}
+async function doPause() {
+  if (!F.run || state !== 'working') return;
+  if (F.run.phase === 'backup') { API.cancelRun().catch(() => {}); return; }   // still writing the safety copy: stop it, nothing has been changed yet
+  if (F.run.phase !== 'run') return;
+  setState('paused'); pausedCard();
+  try { await API.pauseRun(); } catch { if (state === 'paused') { setState('working'); } }
+}
+async function doResume() {
+  if (F.busy) return;
+  if (F.run && F.run.live) {
+    F.busy = true; setState('working'); view.workSub = 'Compressing';
+    try { await API.resumeRun(); } catch (e) { setState('paused'); pausedCard(errText(e)); } finally { F.busy = false; }
+    return;
+  }
+  // picked up from an earlier session: the engine continues the journal of this folder
+  const r = F.resume; if (!r) return;
+  F.busy = true; const was = S; S = { ...r.settings, backup: !r.backup_opted_out };
+  F.run = { phase: 'backup', live: true, done: r.done_files, total: r.total_files, saved: r.saved_bytes, backup: !r.backup_opted_out };
+  view.workSub = 'Compressing'; setState('working');
+  try { await API.resumeInterrupted(r.folder); F.resume = null; if (F.run) F.run.phase = 'run'; }
+  catch (e) { S = was; F.run = null; setState('paused'); pausedCard(errText(e)); }
+  finally { F.busy = false; }
+}
+function showResume(r) {
+  F.resume = r; F.run = { phase: 'run', live: false, done: r.done_files, total: r.total_files, saved: r.saved_bytes, backup: !r.backup_opted_out };
+  applyUi({ ...r.settings, backup: !r.backup_opted_out }); S = collect();
+  pd = pt = mapP(r.done_files, r.total_files); F.before = eligible() + r.saved_bytes; shownTarget = shown = Math.max(0, F.before - r.saved_bytes);
+  setState('paused'); pausedCard();
+}
+
+/* ---------- engine events: they only store numbers; the frame loop draws them ---------- */
+function onProgress(p) {
+  const r = F.run; if (!r || F.finishing) return;
+  r.done = Math.max(r.done, p.done); r.total = Math.max(p.total, r.done); r.saved = Math.max(r.saved, p.saved_bytes); r.phase = 'run';
+  pt = Math.max(pt, mapP(r.done, r.total)); shownTarget = Math.max(0, F.before - r.saved);
+  if (state === 'paused') pausedCard();
+}
+function onBackup(b) { const r = F.run; if (r && r.phase !== 'run') { pt = Math.max(pt, 0.05 * (b.total_bytes ? b.done_bytes / b.total_bytes : 1)); } }
+function onFinished(s) {
+  F.summary = s; if (F.cancelling) { F.cancelling(s); return; }
+  if (s.stopped_reason && s.stopped_reason !== 'cancelled') {   // disk full or an internal stop: a calm pause, the run can be resumed
+    F.run = { ...(F.run || {}), phase: 'run', live: false, done: s.total.replaced + s.total.skipped, total: s.total.replaced + s.total.skipped + s.not_processed.length, saved: s.saved_bytes, backup: !!s.backup_zip };
+    F.resume = { folder: s.folder, saved_bytes: s.saved_bytes, backup_opted_out: !s.backup_zip, settings: S, done_files: F.run.done, total_files: F.run.total };
+    setState('paused'); pausedCard(s.stopped_reason === 'disk_full' ? 'The disk is full. Free some space, then resume.' : 'Something stopped the run. Nothing was lost. Resume to continue.'); return;
+  }
+  if (s.stopped_reason === 'cancelled') { F.run = null; pd = pt = 0; setState('idle'); msg(); rescanSoon(); return; }
+  F.finishing = true; pt = 1; shownTarget = Math.max(0, F.before - s.saved_bytes);   // the whole folder before, minus what was really saved
+}
+function showDone() {
+  const s = F.summary, saved = s.saved_bytes > 0 && s.total.replaced > 0, safe = !!s.undo_available && saved;
+  const left = s.failed.length + s.skipped.length, before = F.before || s.total.bytes_before, after = Math.max(0, before - s.saved_bytes);
+  const stuck = !saved && s.failed.length > 0;
+  $('#dh').textContent = saved ? `${fmtS(before)} is now ${fmtS(after)}` : stuck ? 'Nothing could be shrunk' : 'Already as small as it gets';
+  $('#dsub').textContent = stuck ? `${plural(s.failed.length, 'file', 'files')} couldn't be changed and ${s.failed.length === 1 ? 'was' : 'were'} left exactly as ${s.failed.length === 1 ? 'it was' : 'they were'}.` : !saved ? 'Nothing was changed.' : s.backup_zip ? 'Nothing looks different. Your originals are in a safety copy.' : 'Nothing looks different.';
+  const cap = (saved && s.backup_zip ? 'The space comes back once the safety copy is deleted.' : '') + (left && saved ? ` ${plural(left, 'file was', 'files were')} left as ${left === 1 ? 'it was' : 'they were'}.` : '');
+  const dc = $('#dcap'); dc.textContent = cap.trim(); vis(dc, !!cap.trim());
+  const free = document.querySelector('[data-free]'), undo = document.querySelector('[data-undo]');
+  free.textContent = 'Delete safety copy'; free.disabled = false; undo.textContent = 'Undo'; undo.disabled = false; F.freeArmed = 0;
+  vis(free, safe); vis(undo, safe);
+  if (!saved && s.undo_available) API.deleteBackup().catch(() => {});   // nothing changed, so the safety copy is not needed: do not leave a zip behind
+  const f = fmt(after); view.num = f.num; view.unit = f.unit; view.tag = saved ? 'SWALLOWED FOR GOOD' : 'LEFT AS THEY WERE';
+  p = 1; E = 1; setState('done'); F.finishing = false;
+}
+async function leaveDone(note) {
+  F.run = null; F.summary = null; F.finishing = false; pd = pt = 0; setState('idle'); msg(note); F.seq++; F.scan = null; idleView(); doScan(F.seq);
+}
+async function freeCopy(b) {
+  if (!F.summary || b.disabled) return;
+  if (!F.freeArmed || Date.now() - F.freeArmed > 4000) { F.freeArmed = Date.now(); b.textContent = 'Click again to delete for good'; return; }
+  b.disabled = true; b.textContent = 'Deleting…';
+  try { await API.deleteBackup(); F.summary.undo_available = false; b.textContent = 'Safety copy deleted'; vis(document.querySelector('[data-undo]'), false); const dc = $('#dcap'); dc.textContent = 'The space is back.'; vis(dc, true); }
+  catch (e) { b.disabled = false; F.freeArmed = 0; b.textContent = 'Delete safety copy'; const dc = $('#dcap'); dc.textContent = "Couldn't delete the safety copy. It is still there."; vis(dc, true); }
+}
+async function undoDone(b) {
+  if (!F.summary || b.disabled) return;
+  const free = document.querySelector('[data-free]'); b.disabled = free.disabled = true; b.textContent = 'Restoring…';
+  try {
+    const rep = await API.undoRun();
+    if (rep.failures && rep.failures.length) { b.disabled = false; free.disabled = false; b.textContent = 'Undo'; const dc = $('#dcap'); dc.textContent = `${plural(rep.failures.length, 'file', 'files')} couldn't be restored (in use?). Close other programs and try Undo again.`; vis(dc, true); return; }
+    API.deleteBackup().catch(() => {});   // everything is restored: the zip would only take up space
+    leaveDone('Originals are back, exactly as they were.');
+  } catch (e) { b.disabled = false; free.disabled = false; b.textContent = 'Undo'; const dc = $('#dcap'); dc.textContent = errText(e); vis(dc, true); }
+}
+/* the engine's phase flips to finished just after run_finished: wait a beat if it still says busy */
+async function undoRetry() {
+  for (let i = 0; ; i++) { try { return await API.undoRun(); } catch (e) { if (e.code !== 'busy' || i > 12) throw e; await new Promise(r => setTimeout(r, 150)); } }
+}
+async function cancelRestore(b) {
+  if (F.busy || b.disabled) return;
+  F.busy = true; b.disabled = true; b.textContent = 'Restoring…';
+  try {
+    const finished = new Promise(res => { F.cancelling = res; });
+    if (!(F.run && F.run.live)) { const r = F.resume; if (!r) throw Object.assign(new Error('x'), { code: 'not_resumable' }); await API.resumeInterrupted(r.folder); }
+    else if (state === 'paused') { await API.resumeRun().catch(() => {}); }
+    await API.cancelRun();
+    const s = await finished; F.cancelling = null;
+    if (s.undo_available) { const rep = await undoRetry(); if (rep.failures && rep.failures.length) throw Object.assign(new Error('partial'), { code: 'restore_failed' }); }
+    API.deleteBackup().catch(() => {});
+    F.resume = null; F.run = null; pd = pt = 0; setState('idle'); msg('Cancelled. Your originals are back.'); F.seq++; F.scan = null; idleView(); doScan(F.seq);
+  } catch (e) { F.cancelling = null; pausedCard(errText(e)); b.disabled = false; b.textContent = 'Cancel and restore originals'; if (F.run) F.run.live = false; }
+  finally { F.busy = false; }
+}
+
+/* ---------- frame loop ---------- */
+function go() {
+  if (!els.opts.classList.contains('hide')) { els.opts.classList.add('hide'); return; }
+  if (state === 'idle') startFlow(); else if (state === 'working') doPause(); else if (state === 'paused') doResume();
+}
+function fit() { const s = Math.min(1, (innerWidth - 20) / W, (innerHeight - 72) / H); $('#win').style.transform = `scale(${s})`; $('#fit').style.width = W * s + 'px'; $('#fit').style.height = H * s + 'px'; }
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (state === 'working' || (state === 'paused' && F.finishing)) {
+    pd += (pt - pd) * (1 - Math.exp(-dt * (F.finishing ? 2.4 : 3.2))); p = clamp(pd); E = ease(p);
+    shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = f.num; view.unit = f.unit;
+    if (F.finishing && pd > .985) showDone();
+  } else if (state === 'paused') { p = clamp(pd); E = ease(p); shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = F.scan ? f.num : '…'; view.unit = f.unit; }
+  else if (state === 'idle') { p = 0; E = 0; }
+  if (state !== 'paused' && state !== 'exited' && !calm) T += dt;
+  tw += dt;
+  const target = state === 'idle' || state === 'working' ? 1 : 0; WP += (target - WP) * (1 - Math.exp(-dt * (target ? 3.2 : 8)));
+  if (state !== 'paused' && state !== 'exited') { sx = lerp(sx, mx, .12); sy = lerp(sy, my, .12); }
+  ctx.setTransform(2, 0, 0, 2, 0, 0); ctx.clearRect(0, 0, W, H); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  D.hole.draw(T);
+  shade('hole', T);
+  requestAnimationFrame(frame);
+}
+
+c2.addEventListener('click', go);
+c2.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+c2.addEventListener('pointermove', e => { const r = c2.getBoundingClientRect(); mx = (e.clientX - r.left) / r.width * W; my = (e.clientY - r.top) / r.height * H; });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if ('opt' in b.dataset) els.opts.classList.remove('hide');
+  else if ('close' in b.dataset) els.opts.classList.add('hide');
+  else if ('resume' in b.dataset) doResume();
+  else if ('exit' in b.dataset) { $('#btxt').textContent = `Reopen quasar and it picks up at ${pct()}%.`; setState('exited'); }
+  else if ('reopen' in b.dataset) setState('paused');
+  else if ('cancel' in b.dataset) cancelRestore(b);
+  else if ('undo' in b.dataset) undoDone(b);
+  else if ('new' in b.dataset) leaveDone('');
+  else if ('free' in b.dataset) freeCopy(b);
+  else if ('pick' in b.dataset) pickFolder();
+});
+
+/* ---------- options ---------- */
+const QCAP = { lossless: 'Same pixels, packed tighter. Nothing about your photos changes. The savings are modest, and videos can save almost nothing.',
+  invisible: "Drops detail your eyes can't pick up. Usually saves a lot more, and you won't see a difference.",
+  smallest: 'Biggest savings. Some fine detail is lost, and you choose how much below.' };
+function mode(v) { $('#qcap').textContent = QCAP[v]; $('#detail').classList.toggle('on', v === 'smallest'); $('#dq').checked = v === 'lossless'; }
+document.querySelectorAll('#mode input').forEach(i => i.addEventListener('change', () => { mode(i.value); onSettings(); }));
+$('#dq').addEventListener('change', e => { const v = e.target.checked ? 'lossless' : 'invisible'; document.querySelector(`#mode input[value=${v}]`).checked = true; mode(v); onSettings(); });
+const qr = $('#qr'), qv = $('#qv'), qsync = () => { qv.textContent = qr.value; qr.style.setProperty('--v', (qr.value - 30) / 65 * 100 + '%'); };
+qr.addEventListener('input', () => { qsync(); onSettings(); }); qsync(); mode('lossless');
+$('#so').addEventListener('change', e => { document.querySelector('[data-safe]').checked = e.target.checked; onSettings(); });
+document.querySelector('[data-safe]').addEventListener('change', e => { $('#so').checked = e.target.checked; onSettings(); });
+['#tp', '#tv', '#o-hevc', '#o-gps', '#o-hdr'].forEach(q => $(q).addEventListener('change', () => onSettings()));
+$('#o-rec').addEventListener('change', () => onSettings(true));
+$('#tp').addEventListener('change', idleView); $('#tv').addEventListener('change', idleView);
+addEventListener('resize', fit);
+
+/* ---------- boot ---------- */
+async function boot() {
+  fit(); setState('idle'); requestAnimationFrame(frame);
+  S = collect();
+  await Promise.all([
+    API.on('progress', onProgress), API.on('backup_progress', onBackup), API.on('run_finished', onFinished),
+    API.on('undo_progress', () => {}), API.on('run_state', () => {}),
+    API.onDrop(paths => { if (paths.length && state === 'idle' && !F.busy) chooseFolder(paths[0]); }),
+  ]).catch(() => {});
+  const saved = await API.getSettings().catch(() => null);
+  if (saved) {
+    // Lossless is the default: the engine's own default is "Invisible", so the very first launch starts on Perfect.
+    if (!LS.get('quasar.seen')) { saved.mode = 'Lossless'; LS.set('quasar.seen', '1'); }
+    saved.backup = true; applyUi(saved); S = collect();
+  }
+  const st = await API.getState().catch(() => null);
+  if (st && (st.phase === 'running' || st.phase === 'paused' || st.phase === 'backing_up') && st.folder) {   // the page was reloaded mid-run: pick it up
+    F.folder = st.folder; $('#folder').textContent = base(st.folder);
+    await doScan(F.seq); F.before = eligible(); shown = shownTarget = F.before;
+    F.run = { phase: st.phase === 'backing_up' ? 'backup' : 'run', live: true, done: 0, total: 0, saved: 0, backup: true }; pd = pt = .05;
+    setState(st.phase === 'paused' ? 'paused' : 'working'); if (state === 'paused') pausedCard();
+    return;
+  }
+  let folder = LS.get('quasar.folder'); if (!folder) folder = await API.defaultFolder().catch(() => null);
+  if (folder) await chooseFolder(folder); else { $('#folder').textContent = 'Choose a folder…'; view.num = '0.0'; }
+}
+boot();

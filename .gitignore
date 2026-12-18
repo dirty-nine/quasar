@@ -1,0 +1,11 @@
+# build / deps
+target/
+node_modules/
+dist/
+*.zip
+.env
+
+# generated test fixtures
+crates/core/tests/fixtures/*
+!crates/core/tests/fixtures/README.md
+
