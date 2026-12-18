@@ -2,7 +2,7 @@
    Everything the person sees is the approved horizon design. This file only decides WHEN engine calls happen
    (the existing clicks) and feeds REAL numbers into the same values the animation already keys off:
    pd (progress shown), E (eased), view.num/unit (the big counter). */
-const els = { top: $('#top'), dock: $('#dock'), paused: $('#paused'), done: $('#done'), bye: $('#bye'), opts: $('#opts') };
+const els = { top: $('#top'), dock: $('#dock'), paused: $('#paused'), done: $('#done'), cmp: $('#cmp'), opts: $('#opts') };
 const LS = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const vis = (el, on) => el.classList.toggle('hide', !on);
 let last = performance.now(), T = 0;
@@ -12,8 +12,8 @@ const GIB = 1024 ** 3, MIB = 1024 ** 2;
 function fmt(b) {
   b = Math.max(0, b);
   if (b < 1024) return { num: '0.0', unit: 'GB' };
-  if (b >= GIB) return { num: (b / GIB).toFixed(1), unit: 'GB' };
-  if (b >= MIB) return { num: (b / MIB).toFixed(b >= 100 * MIB ? 0 : 1), unit: 'MB' };
+  if (b >= GIB) return { num: (b / GIB).toFixed(2), unit: 'GB' };
+  if (b >= MIB) return { num: (b / MIB).toFixed(b >= 100 * MIB ? 1 : 2), unit: 'MB' };   // fine enough to see it fall
   return { num: String(Math.round(b / 1024)), unit: 'KB' };
 }
 const fmtS = b => { const f = fmt(b); return `${f.num} ${f.unit}`; };
@@ -37,7 +37,8 @@ const errText = e => ({
 /* ---------- screens ---------- */
 function setState(s) {
   state = s; tw = 0; $('#win').dataset.state = s;
-  vis(els.top, s === 'idle'); vis(els.dock, s === 'idle'); vis(els.paused, s === 'paused'); vis(els.done, s === 'done'); vis(els.bye, s === 'exited');
+  vis(els.top, s === 'idle'); vis(els.dock, s === 'idle'); vis(els.paused, s === 'paused'); vis(els.done, s === 'done'); vis(els.cmp, false);
+  if (s === 'idle') view.was = '';
   if (s !== 'idle') els.opts.classList.add('hide');
   c2.style.cursor = s === 'idle' || s === 'working' ? 'pointer' : 'default';
   c2.setAttribute('aria-label', s === 'idle' ? 'Start compressing' : s === 'working' ? 'Pause compression' : 'Compression paused');
@@ -48,9 +49,7 @@ function pausedCard(text) {
   const r = F.run || { done: 0, total: 0, saved: 0 };
   $('#ptxt').textContent = text || `${pct()}% done  ·  ${r.saved > 1024 ? fmtS(r.saved) + ' saved so far' : 'nothing saved yet'}`;
   $('#pbar').style.width = pct() + '%';
-  $('#btxt').textContent = `Reopen quasar and it picks up at ${pct()}%.`;
-  const cancel = document.querySelector('[data-cancel]'); cancel.disabled = false; cancel.textContent = 'Cancel and restore originals';
-  vis(cancel, r.backup !== false);
+  const cancel = document.querySelector('[data-cancel]'); cancel.disabled = false; cancel.textContent = 'Cancel';
 }
 function idleView() {
   if (state !== 'idle') return;
@@ -80,12 +79,19 @@ function doScan(my = F.seq) {
     if (my !== F.seq || folder !== F.folder) return;
     F.scan = rep; F.scanning = null;
     if (state === 'idle') { if (!eligible()) msg('Nothing here to shrink. Pick another folder.'); idleView(); }
-    if (F.resume && state === 'paused') { F.before = eligible() + F.resume.saved_bytes; shown = shownTarget = Math.max(0, F.before - F.resume.saved_bytes); }
+    showPhotos(folder);
+    if (F.resume && state === 'paused') { F.before = eligible() + F.resume.saved_bytes; view.was = fmtS(F.before); shown = shownTarget = Math.max(0, F.before - F.resume.saved_bytes); }
   }).catch(e => {
     if (my !== F.seq) return;
     F.scan = null; F.scanning = null; msg(errText(e)); idleView();
   });
   F.scanning = p; idleView(); return p;
+}
+function showPhotos(folder) {
+  const key = folder + '|' + S.recursive;
+  if (F.photos === key) return;
+  F.photos = key; setPhotos([]);
+  API.thumbnails(folder, S.recursive).then(u => { if (F.photos === key) { setPhotos(u); if (!u.length) F.photos = null; } }).catch(() => { F.photos = null; });
 }
 const rescanSoon = () => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { F.seq++; doScan(F.seq); }, 350); };
 async function pickFolder() {
@@ -126,7 +132,7 @@ async function startFlow() {
   try {
     if (F.scanning) await F.scanning;
     if (!F.scan) throw Object.assign(new Error('scan'), { code: 'bad_folder' });
-    F.before = eligible();
+    F.before = eligible(); view.was = F.before ? fmtS(F.before) : '';
     if (!F.before) { F.run = null; setState('idle'); msg('Nothing here to shrink. Pick another folder.'); idleView(); return; }
     shown = shownTarget = F.before; F.run.phase = 'backup'; view.workSub = S.backup ? 'Saving originals, then compressing' : 'Compressing';
     API.saveSettings({ ...S, backup: true }).catch(() => {});
@@ -165,7 +171,7 @@ async function doResume() {
 function showResume(r) {
   F.resume = r; F.run = { phase: 'run', live: false, done: r.done_files, total: r.total_files, saved: r.saved_bytes, backup: !r.backup_opted_out };
   applyUi({ ...r.settings, backup: !r.backup_opted_out }); S = collect();
-  pd = pt = mapP(r.done_files, r.total_files); F.before = eligible() + r.saved_bytes; shownTarget = shown = Math.max(0, F.before - r.saved_bytes);
+  pd = pt = mapP(r.done_files, r.total_files); F.before = eligible() + r.saved_bytes; view.was = F.scan ? fmtS(F.before) : ''; shownTarget = shown = Math.max(0, F.before - r.saved_bytes);
   setState('paused'); pausedCard();
 }
 
@@ -189,19 +195,48 @@ function onFinished(s) {
 }
 function showDone() {
   const s = F.summary, saved = s.saved_bytes > 0 && s.total.replaced > 0, safe = !!s.undo_available && saved;
-  const left = s.failed.length + s.skipped.length, before = F.before || s.total.bytes_before, after = Math.max(0, before - s.saved_bytes);
+  const unreached = (s.not_processed || []).length, left = s.failed.length + s.skipped.length, before = F.before || s.total.bytes_before, after = Math.max(0, before - s.saved_bytes);
   const stuck = !saved && s.failed.length > 0;
-  $('#dh').textContent = saved ? `${fmtS(before)} is now ${fmtS(after)}` : stuck ? 'Nothing could be shrunk' : 'Already as small as it gets';
+  $('#dh').textContent = saved ? `${fmtS(before)} is now ${fmtS(after)}` : stuck ? 'Nothing could be shrunk' : F.stopped ? 'Stopped before anything changed' : 'Already as small as it gets';
   $('#dsub').textContent = stuck ? `${plural(s.failed.length, 'file', 'files')} couldn't be changed and ${s.failed.length === 1 ? 'was' : 'were'} left exactly as ${s.failed.length === 1 ? 'it was' : 'they were'}.` : !saved ? 'Nothing was changed.' : s.backup_zip ? 'Nothing looks different. Your originals are in a safety copy.' : 'Nothing looks different.';
   const cap = (saved && s.backup_zip ? 'The space comes back once the safety copy is deleted.' : '') + (left && saved ? ` ${plural(left, 'file was', 'files were')} left as ${left === 1 ? 'it was' : 'they were'}.` : '');
-  const dc = $('#dcap'); dc.textContent = cap.trim(); vis(dc, !!cap.trim());
+  const dc = $('#dcap'); dc.textContent = (cap + (unreached ? ` Stopped early: ${plural(unreached, 'file', 'files')} not reached.` : '')).trim(); vis(dc, !!dc.textContent);
+  const zip = $('#dzip'); zip.textContent = safe && s.backup_zip ? `Safety copy: ${s.backup_zip}` : ''; vis(zip, safe && !!s.backup_zip);
   const free = document.querySelector('[data-free]'), undo = document.querySelector('[data-undo]');
   free.textContent = 'Delete safety copy'; free.disabled = false; undo.textContent = 'Undo'; undo.disabled = false; F.freeArmed = 0;
   vis(free, safe); vis(undo, safe);
-  if (!saved && s.undo_available) API.deleteBackup().catch(() => {});   // nothing changed, so the safety copy is not needed: do not leave a zip behind
-  const f = fmt(after); view.num = f.num; view.unit = f.unit; view.tag = saved ? 'SWALLOWED FOR GOOD' : 'LEFT AS THEY WERE';
-  p = 1; E = 1; setState('done'); F.finishing = false;
+  if (!saved && s.undo_available) API.deleteBackup(s.path).catch(() => {});   // nothing changed, so the safety copy is not needed: do not leave a zip behind
+  const f = fmt(after); view.num = f.num; view.unit = f.unit; view.tag = saved ? 'SWALLOWED FOR GOOD' : 'LEFT AS THEY WERE'; view.was = fmtS(before);
+  p = 1; E = 1; setState('done'); F.finishing = false; F.stopped = false;
+  if (safe && $('#o-compare').checked) openCompare();
 }
+
+/* ---------- before / after: one compressed photo beside its original ---------- */
+const C = { n: 0, zoom: false, seq: 0 };
+const retry = async call => { for (let i = 0; ; i++) { try { return await call(); } catch (e) { if (e.code !== 'busy' || i > 12) throw e; await new Promise(r => setTimeout(r, 150)); } } };   // the engine's phase flips to finished just after run_finished
+function openCompare() {
+  C.n = Math.floor(Math.random() * 1e6); C.zoom = false;
+  vis(els.done, false); vis(els.cmp, true); loadPair();
+}
+function closeCompare() { C.seq++; vis(els.cmp, false); if (state === 'done') vis(els.done, true); }
+async function loadPair() {
+  const my = ++C.seq, stage = $('#cstage'), next = document.querySelector('[data-cnext]'), zoom = document.querySelector('[data-czoom]');
+  stage.classList.add('loading'); next.disabled = zoom.disabled = true; $('#cinfo').textContent = '\u00a0';
+  zoom.textContent = C.zoom ? 'Whole photo' : 'Zoom in';
+  const r = await retry(() => API.compare(F.summary.path || F.summary.folder, C.n, C.zoom)).catch(() => null);
+  if (my !== C.seq) return;
+  if (!r) { closeCompare(); return; }   // no photo to show (videos only, or nothing shrank)
+  const before = $('#cbefore'), after = $('#cafter');
+  before.src = r.before; after.src = r.after;
+  await Promise.all([before.decode(), after.decode()]).catch(() => {});
+  if (my !== C.seq) return;
+  $('#crange').value = 50; slide();
+  $('#cinfo').textContent = `${r.name}  ·  ${fmtS(r.before_bytes)} is now ${fmtS(r.after_bytes)}${S.mode === 'Lossless' ? '  ·  same pixels' : ''}`;
+  stage.classList.remove('loading'); next.disabled = r.choices < 2; zoom.disabled = false;
+}
+function slide() { const v = $('#crange').value; $('#cbefore').style.clipPath = `inset(0 ${100 - v}% 0 0)`; $('#cline').style.left = v + '%'; }
+$('#crange').addEventListener('input', slide);
+
 async function leaveDone(note) {
   F.run = null; F.summary = null; F.finishing = false; pd = pt = 0; setState('idle'); msg(note); F.seq++; F.scan = null; idleView(); doScan(F.seq);
 }
@@ -209,36 +244,37 @@ async function freeCopy(b) {
   if (!F.summary || b.disabled) return;
   if (!F.freeArmed || Date.now() - F.freeArmed > 4000) { F.freeArmed = Date.now(); b.textContent = 'Click again to delete for good'; return; }
   b.disabled = true; b.textContent = 'Deleting…';
-  try { await API.deleteBackup(); F.summary.undo_available = false; b.textContent = 'Safety copy deleted'; vis(document.querySelector('[data-undo]'), false); const dc = $('#dcap'); dc.textContent = 'The space is back.'; vis(dc, true); }
+  try { await retry(() => API.deleteBackup(F.summary.path)); F.summary.undo_available = false; b.textContent = 'Safety copy deleted'; vis(document.querySelector('[data-undo]'), false); vis($('#dzip'), false); const dc = $('#dcap'); dc.textContent = 'The space is back.'; vis(dc, true); }
   catch (e) { b.disabled = false; F.freeArmed = 0; b.textContent = 'Delete safety copy'; const dc = $('#dcap'); dc.textContent = "Couldn't delete the safety copy. It is still there."; vis(dc, true); }
 }
 async function undoDone(b) {
   if (!F.summary || b.disabled) return;
-  const free = document.querySelector('[data-free]'); b.disabled = free.disabled = true; b.textContent = 'Restoring…';
+  const free = document.querySelector('[data-free]'), path = F.summary.path; b.disabled = free.disabled = true; b.textContent = 'Restoring…';
   try {
-    const rep = await API.undoRun();
+    const rep = await retry(() => API.undoRun(path));
     if (rep.failures && rep.failures.length) { b.disabled = false; free.disabled = false; b.textContent = 'Undo'; const dc = $('#dcap'); dc.textContent = `${plural(rep.failures.length, 'file', 'files')} couldn't be restored (in use?). Close other programs and try Undo again.`; vis(dc, true); return; }
-    API.deleteBackup().catch(() => {});   // everything is restored: the zip would only take up space
-    leaveDone('Originals are back, exactly as they were.');
+    API.deleteBackup(path).catch(() => {});   // everything is restored: the zip would only take up space
+    F.photos = null; leaveDone('Originals are back, exactly as they were.');
   } catch (e) { b.disabled = false; free.disabled = false; b.textContent = 'Undo'; const dc = $('#dcap'); dc.textContent = errText(e); vis(dc, true); }
 }
-/* the engine's phase flips to finished just after run_finished: wait a beat if it still says busy */
-async function undoRetry() {
-  for (let i = 0; ; i++) { try { return await API.undoRun(); } catch (e) { if (e.code !== 'busy' || i > 12) throw e; await new Promise(r => setTimeout(r, 150)); } }
-}
-async function cancelRestore(b) {
+/* Cancel on the paused card: keep what is done, go to the same end screen as a finished run. */
+async function cancelRun(b) {
   if (F.busy || b.disabled) return;
-  F.busy = true; b.disabled = true; b.textContent = 'Restoring…';
+  F.busy = true; b.disabled = true; b.textContent = 'Finishing up…';
   try {
-    const finished = new Promise(res => { F.cancelling = res; });
-    if (!(F.run && F.run.live)) { const r = F.resume; if (!r) throw Object.assign(new Error('x'), { code: 'not_resumable' }); await API.resumeInterrupted(r.folder); }
-    else if (state === 'paused') { await API.resumeRun().catch(() => {}); }
-    await API.cancelRun();
-    const s = await finished; F.cancelling = null;
-    if (s.undo_available) { const rep = await undoRetry(); if (rep.failures && rep.failures.length) throw Object.assign(new Error('partial'), { code: 'restore_failed' }); }
-    API.deleteBackup().catch(() => {});
-    F.resume = null; F.run = null; pd = pt = 0; setState('idle'); msg('Cancelled. Your originals are back.'); F.seq++; F.scan = null; idleView(); doScan(F.seq);
-  } catch (e) { F.cancelling = null; pausedCard(errText(e)); b.disabled = false; b.textContent = 'Cancel and restore originals'; if (F.run) F.run.live = false; }
+    let s;
+    if (F.run && F.run.live) {
+      const finished = new Promise(res => { F.cancelling = res; });
+      await API.cancelRun().catch(e => { if (e.code !== 'busy') throw e; });
+      s = await finished; F.cancelling = null;
+      await retry(() => API.closeRun(F.folder));
+    } else {   // picked up from an earlier session: nothing is running, just close its books
+      const r = F.resume; if (!r) throw Object.assign(new Error('x'), { code: 'not_resumable' });
+      await retry(() => API.closeRun(r.folder));
+      s = { folder: r.folder, path: r.folder, saved_bytes: r.saved_bytes, total: { replaced: r.saved_bytes > 0 ? r.done_files : 0, bytes_before: F.before }, failed: [], skipped: [], not_processed: new Array(r.remaining_files), backup_zip: r.backup_zip, undo_available: !!r.backup_zip && !r.backup_opted_out };
+    }
+    F.resume = null; F.summary = s; F.stopped = true; F.finishing = true; pt = 1; shownTarget = Math.max(0, F.before - s.saved_bytes);
+  } catch (e) { F.cancelling = null; pausedCard(errText(e)); }
   finally { F.busy = false; }
 }
 
@@ -247,7 +283,7 @@ function go() {
   if (!els.opts.classList.contains('hide')) { els.opts.classList.add('hide'); return; }
   if (state === 'idle') startFlow(); else if (state === 'working') doPause(); else if (state === 'paused') doResume();
 }
-function fit() { const s = Math.min(1, (innerWidth - 20) / W, (innerHeight - 72) / H); $('#win').style.transform = `scale(${s})`; $('#fit').style.width = W * s + 'px'; $('#fit').style.height = H * s + 'px'; }
+function fit() { const s = API.win ? Math.min(innerWidth / W, innerHeight / H) : Math.min(1, (innerWidth - 20) / W, (innerHeight - 72) / H); $('#win').style.transform = `scale(${s})`; $('#fit').style.width = W * s + 'px'; $('#fit').style.height = H * s + 'px'; }
 
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
@@ -257,10 +293,10 @@ function frame(now) {
     if (F.finishing && pd > .985) showDone();
   } else if (state === 'paused') { p = clamp(pd); E = ease(p); shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = F.scan ? f.num : '…'; view.unit = f.unit; }
   else if (state === 'idle') { p = 0; E = 0; }
-  if (state !== 'paused' && state !== 'exited' && !calm) T += dt;
+  if (state !== 'paused' && !calm) T += dt;
   tw += dt;
   const target = state === 'idle' || state === 'working' ? 1 : 0; WP += (target - WP) * (1 - Math.exp(-dt * (target ? 3.2 : 8)));
-  if (state !== 'paused' && state !== 'exited') { sx = lerp(sx, mx, .12); sy = lerp(sy, my, .12); }
+  if (state !== 'paused') { sx = lerp(sx, mx, .12); sy = lerp(sy, my, .12); }
   ctx.setTransform(2, 0, 0, 2, 0, 0); ctx.clearRect(0, 0, W, H); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   D.hole.draw(T);
   shade('hole', T);
@@ -275,14 +311,27 @@ document.addEventListener('click', e => {
   if ('opt' in b.dataset) els.opts.classList.remove('hide');
   else if ('close' in b.dataset) els.opts.classList.add('hide');
   else if ('resume' in b.dataset) doResume();
-  else if ('exit' in b.dataset) { $('#btxt').textContent = `Reopen quasar and it picks up at ${pct()}%.`; setState('exited'); }
-  else if ('reopen' in b.dataset) setState('paused');
-  else if ('cancel' in b.dataset) cancelRestore(b);
+  else if ('cancel' in b.dataset) cancelRun(b);
+  else if ('cok' in b.dataset) closeCompare();
+  else if ('cnext' in b.dataset) { C.n++; loadPair(); }
+  else if ('czoom' in b.dataset) { C.zoom = !C.zoom; loadPair(); }
+  else if (b.dataset.win) winButton(b.dataset.win);
   else if ('undo' in b.dataset) undoDone(b);
   else if ('new' in b.dataset) leaveDone('');
   else if ('free' in b.dataset) freeCopy(b);
   else if ('pick' in b.dataset) pickFolder();
 });
+
+/* ---------- the window: it has no frame, these are its buttons ---------- */
+function winButton(what) {
+  if (!API.win) return;
+  (what === 'min' ? API.win.minimize() : what === 'max' ? API.win.toggleMaximize() : API.win.close()).catch(() => {});
+}
+if (API.win) document.documentElement.classList.add('app');
+addEventListener('resize', () => { if (API.win) API.win.isMaximized().then(m => document.documentElement.classList.toggle('max', m)).catch(() => {}); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !els.cmp.classList.contains('hide')) closeCompare(); });
+$('#o-compare').checked = LS.get('quasar.compare') !== '0';
+$('#o-compare').addEventListener('change', e => LS.set('quasar.compare', e.target.checked ? '1' : '0'));
 
 /* ---------- options ---------- */
 const QCAP = { lossless: 'Same pixels, packed tighter. Nothing about your photos changes. The savings are modest, and videos can save almost nothing.',
@@ -318,7 +367,7 @@ async function boot() {
   const st = await API.getState().catch(() => null);
   if (st && (st.phase === 'running' || st.phase === 'paused' || st.phase === 'backing_up') && st.folder) {   // the page was reloaded mid-run: pick it up
     F.folder = st.folder; $('#folder').textContent = base(st.folder);
-    await doScan(F.seq); F.before = eligible(); shown = shownTarget = F.before;
+    await doScan(F.seq); F.before = eligible(); shown = shownTarget = F.before; view.was = fmtS(F.before);
     F.run = { phase: st.phase === 'backing_up' ? 'backup' : 'run', live: true, done: 0, total: 0, saved: 0, backup: true }; pd = pt = .05;
     setState(st.phase === 'paused' ? 'paused' : 'working'); if (state === 'paused') pausedCard();
     return;

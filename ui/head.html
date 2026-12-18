@@ -18,6 +18,36 @@
   .glass { background: var(--glass); backdrop-filter: blur(28px) saturate(1.9) brightness(1.05); -webkit-backdrop-filter: blur(28px) saturate(1.9) brightness(1.05); box-shadow: var(--edge); border: 1px solid #ffffff1f; }
   .fade { transition: opacity .45s ease, transform .55s cubic-bezier(.2, .8, .2, 1), visibility .45s; }
   .hide { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(10px) scale(.98); }
+  /* inside the app the window has no frame: only the rounded screen shows */
+  html.app, html.app body { height: 100%; background: transparent; }
+  html.app body { padding: 0; display: flex; align-items: center; justify-content: center; }
+  html.app.max body { background: #020207; }
+  html.app #fit { margin: 0; flex: none; }
+  html.app #win { box-shadow: inset 0 0 0 1px #ffffff1a; }
+  #drag, #wc { display: none; }
+  html.app #drag { display: block; position: absolute; top: 0; left: 0; right: 0; height: 58px; z-index: 3; }
+  html.app #wc { display: flex; position: absolute; top: 18px; right: 16px; z-index: 12; gap: 7px; }
+  #wc button { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; padding: 0; color: var(--dim); transition: color .2s, background .2s; }
+  #wc button:hover { color: var(--ink); background: #ffffff33; } #wc button[data-win=close]:hover { background: #ff5c8a99; }
+  #wc svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  html.app #top { right: 140px; }
+  html.app aside { top: 60px; }
+  /* before / after */
+  #cmp { position: absolute; left: 50%; top: calc(50% + 14px); translate: -50% -50%; z-index: 10; width: 780px; padding: 18px 20px 14px; border-radius: 28px; text-align: center; background: linear-gradient(160deg, #1b1622e6, #0c0a14f2); }
+  #cmp h2 { font-size: 24px; }
+  #cstage { position: relative; height: 420px; margin-top: 10px; border-radius: 18px; overflow: hidden; background: #00000080; user-select: none; }
+  #cstage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  #cstage i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ffffffd0; box-shadow: 0 0 12px #000; pointer-events: none; }
+  #cstage i::after { content: '‹ ›'; position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #1b0b14; font-style: normal; line-height: 31px; font-size: 16px; white-space: nowrap; }
+  #cstage input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; background: none; }
+  #cstage input::-webkit-slider-thumb { -webkit-appearance: none; width: 2px; height: 420px; }
+  #cstage span { position: absolute; top: 10px; padding: 3px 11px; border-radius: 99px; background: #000000a8; font-size: 12.5px; letter-spacing: .08em; pointer-events: none; }
+  #cstage .l { left: 10px; } #cstage .r { right: 10px; }
+  #cwait { position: absolute; inset: 0; display: grid; place-items: center; }
+  #cstage:not(.loading) #cwait, #cstage.loading img, #cstage.loading i, #cstage.loading span { display: none; }
+  #cmp .acts { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 10px; }
+  #cinfo { margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #dzip { margin-top: 6px; font-size: 11px; overflow-wrap: anywhere; user-select: text; opacity: .85; }
   /* buttons */
   .btn { position: relative; padding: 13px 30px; border-radius: 99px; font-weight: 300; font-size: 18px; letter-spacing: .02em; color: #1b0b14; background: var(--grad); box-shadow: inset 0 1px 0 #fff9, inset 0 -8px 16px #ff3d7a55, 0 10px 34px #ff5c8a66, 0 0 0 1px #ffffff40; transition: transform .2s, box-shadow .2s, filter .2s; }
   .btn:hover { transform: translateY(-1px) scale(1.02); filter: brightness(1.08); box-shadow: inset 0 1px 0 #fff9, inset 0 -8px 16px #ff3d7a55, 0 14px 44px #ff5c8a99, 0 0 0 1px #ffffff55; }
@@ -49,8 +79,6 @@
   .card .acts { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 16px; }
   .card .more { margin-top: 12px; display: flex; justify-content: center; gap: 4px; }
   .cap { font-size: 12.5px; font-weight: 300; color: var(--faint); letter-spacing: .02em; line-height: 1.35; }
-  #bye { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; text-align: center; background: #02020add; backdrop-filter: blur(14px); }
-  #bye h2 { font-weight: 300; font-size: 30px; letter-spacing: .06em; } #bye p { color: var(--dim); margin-bottom: 18px; }
   /* options */
   aside { position: absolute; top: 12px; bottom: 12px; right: 12px; width: 340px; z-index: 8; border-radius: 28px; padding: 22px 22px 20px; overflow: auto; scrollbar-width: none; background: linear-gradient(160deg, #ffffff2e, #ffffff0c 55%, #ffffff16); }
   aside::-webkit-scrollbar { display: none; }
@@ -75,8 +103,8 @@
   .row .cap { margin-top: 2px; }
   .ends { display: flex; justify-content: space-between; }
   /* three fonts, three jobs: display / interface / captions. All thin, all spaced out, nothing bold. */
-  .card h2, #bye h2, aside h2 { font-family: Candara, "Segoe UI", sans-serif; font-weight: 300; letter-spacing: .09em; filter: url(#rs); }
-  .cap, h3, .card p, #bye p, .txt, .rng span, .ends { font-family: "Leelawadee UI", "Nirmala UI", sans-serif; font-weight: 300; letter-spacing: .06em; }
+  .card h2, #cmp h2, aside h2 { font-family: Candara, "Segoe UI", sans-serif; font-weight: 300; letter-spacing: .09em; filter: url(#rs); }
+  .cap, h3, .card p, #cstage span, .txt, .rng span, .ends { font-family: "Leelawadee UI", "Nirmala UI", sans-serif; font-weight: 300; letter-spacing: .06em; }
   .btn, .pill, .chip, .seg span { letter-spacing: .06em; }
 </style>
 </head>
@@ -85,6 +113,13 @@
 <div id="fit"><div id="win" data-state="idle">
   <canvas id="gl" aria-hidden="true"></canvas>
   <canvas id="c2" width="1800" height="1240" role="button" tabindex="0" aria-label="Start compressing"></canvas>
+
+  <div id="drag" data-tauri-drag-region></div>
+  <div id="wc">
+    <button class="glass" data-win="min" aria-label="Minimize"><svg viewBox="0 0 14 14"><path d="M2 7h10"/></svg></button>
+    <button class="glass" data-win="max" aria-label="Full screen"><svg viewBox="0 0 14 14"><rect x="2" y="2" width="10" height="10" rx="2.5"/></svg></button>
+    <button class="glass" data-win="close" aria-label="Close"><svg viewBox="0 0 14 14"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
+  </div>
 
   <div id="top" class="fade"><button class="pill glass" data-opt><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Options</button></div>
 
@@ -101,8 +136,8 @@
     <h2>Paused</h2>
     <p id="ptxt"></p>
     <div class="bar"><b id="pbar"></b></div>
-    <div class="acts"><button class="btn" data-resume>Resume</button><button class="btn sec" data-exit>Save and exit</button></div>
-    <div class="more"><button class="txt" data-cancel>Cancel and restore originals</button></div>
+    <div class="acts"><button class="btn" data-resume>Resume</button><button class="btn sec" data-cancel>Cancel</button></div>
+    <p class="cap" style="margin-top:12px">Closing quasar keeps your place.</p>
   </div>
 
   <div id="done" class="card glass fade hide">
@@ -111,9 +146,21 @@
     <div class="acts"><button class="btn" data-new>Compress something new</button></div>
     <div class="more"><button class="txt" data-free>Delete safety copy</button><button class="txt" data-undo>Undo</button></div>
     <p class="cap" id="dcap" style="margin-top:2px"></p>
+    <p class="cap hide" id="dzip"></p>
   </div>
 
-  <div id="bye" class="fade hide"><h2>Saved. See you soon.</h2><p id="btxt">Reopen quasar and it picks up right where it stopped.</p><button class="btn sec sm" data-reopen>Reopen quasar</button></div>
+  <div id="cmp" class="glass fade hide" role="dialog" aria-label="Before and after">
+    <h2>Have a look</h2>
+    <div id="cstage" class="loading">
+      <div id="cwait" class="cap">Picking a photo…</div>
+      <img id="cafter" alt="After compression"><img id="cbefore" alt="Before compression">
+      <i id="cline"></i>
+      <span class="l">Before</span><span class="r">After</span>
+      <input type="range" id="crange" min="0" max="100" value="50" step="0.1" aria-label="Slide between before and after">
+    </div>
+    <p class="cap" id="cinfo">&nbsp;</p>
+    <div class="acts"><button class="btn sm" data-cok>Looks good</button><button class="btn sec sm" data-cnext>Show another</button><button class="txt" data-czoom>Zoom in</button></div>
+  </div>
 
   <aside class="glass fade hide" id="opts" aria-label="Options">
     <header><h2>Options</h2><button class="x" data-close aria-label="Close">✕</button></header>
@@ -137,7 +184,8 @@
     <label class="row"><div><div class="l">Remove GPS location</div><div class="cap">Strips where each photo was taken. Handy before you share them.</div></div><span class="sw"><input type="checkbox" id="o-gps"><i></i></span></label>
     <label class="row"><div><div class="l">Drop iPhone HDR and depth</div><div class="cap">Removes the hidden extra layers iPhones add. Saves space, but Portrait-mode editing stops working.</div></div><span class="sw"><input type="checkbox" id="o-hdr"><i></i></span></label>
     <h3>Safety</h3>
-    <label class="row"><div><div class="l">Keep a safety copy</div><div class="cap">Zips your originals first. It takes up space until you delete it.</div></div><span class="sw"><input type="checkbox" checked id="so"><i></i></span></label>
+    <label class="row"><div><div class="l">Keep a safety copy</div><div class="cap">Zips your originals next to the folder first. It takes up space until you delete it.</div></div><span class="sw"><input type="checkbox" checked id="so"><i></i></span></label>
+    <label class="row"><div><div class="l">Show before and after</div><div class="cap">When it finishes, compare a photo with its original.</div></div><span class="sw"><input type="checkbox" checked id="o-compare"><i></i></span></label>
   </aside>
 </div></div>
 @@SCRIPT@@

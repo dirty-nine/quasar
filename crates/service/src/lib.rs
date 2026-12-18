@@ -24,10 +24,12 @@ pub mod dto;
 pub mod error;
 pub mod events;
 mod journal;
+mod preview;
 
 pub use dto::*;
 pub use error::{ServiceError, ServiceResult, ERROR_CODES};
 pub use events::{ServiceEvent, Sink, EVENT_NAMES};
+pub use preview::Comparison;
 
 use error as code;
 use events::{Emitter, Msg};
@@ -805,6 +807,7 @@ impl Service {
             0 => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).max(1),
             n => n,
         };
+        preview::stop_thumbnails();
         // A fresh run replaces the folder's earlier (finished or interrupted)
         // run. Its journal and settings are moved aside as a pair (Job::start
         // would otherwise resume it) and dropped only once the new job has
@@ -1109,6 +1112,80 @@ impl Service {
             last.deleted = true;
         }
         Ok(())
+    }
+
+    // ------------------------------------------------------------- previews
+
+    /// Thumbnails of the folder for the pictures orbiting the black hole.
+    pub fn thumbnails(&self, path: &str, recursive: bool) -> ServiceResult<Vec<String>> {
+        let canon = canonical_folder(path)?;
+        if !lock(&self.0.state).phase.is_quiet() {
+            return Ok(Vec::new());
+        }
+        Ok(preview::thumbnails(&canon, recursive))
+    }
+
+    /// A before/after pair of the `n`-th compressed image of this folder's run.
+    pub fn compare(&self, path: &str, n: u64, zoom: bool) -> ServiceResult<Option<Comparison>> {
+        let canon = canonical_folder(path)?;
+        let from_session = {
+            let st = lock(&self.0.state);
+            if !st.phase.is_quiet() {
+                return Err(ServiceError::busy("compare", st.phase));
+            }
+            st.last.as_ref().filter(|l| l.folder == canon && !l.deleted && !l.undone).map(|l| l.backup.clone())
+        };
+        let backup = match from_session {
+            Some(b) => Some(b),
+            None => JournalView::read(&self.journal_paths(&canon)?.0).map(|v| v.backup),
+        };
+        Ok(match backup {
+            Some(BackupState::Verified(info)) => preview::compare(&info.zip, &canon, n, zoom),
+            _ => None,
+        })
+    }
+
+    /// Ends an interrupted run for good: what was compressed stays, nothing
+    /// is offered for resume again, and Undo / "delete safety copy" work.
+    pub fn close_run(&self, path: &str) -> ServiceResult<()> {
+        let canon = canonical_folder(path)?;
+        let st = lock(&self.0.state);
+        if !st.phase.is_quiet() {
+            return Err(ServiceError::busy("close the run", st.phase));
+        }
+        let (journal, _) = self.journal_paths(&canon)?;
+        if JournalView::read(&journal).is_some_and(|v| v.resumable()) {
+            use std::io::Write;
+            // The leading newline ends a line a crash may have torn.
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&journal)
+                .and_then(|mut f| f.write_all(b"\n{\"type\":\"end\",\"cancelled\":0,\"not_processed\":0}\n"))
+                .map_err(|e| io_err(code::JOURNAL, "Cannot close the run in", &journal, e))?;
+        }
+        drop(st);
+        Ok(())
+    }
+
+    /// Before the app exits: stops whatever runs, leaving no half-written
+    /// file behind, so the next start can pick the run up. A restore is
+    /// allowed to finish.
+    pub fn wind_down(&self) {
+        preview::stop_thumbnails();
+        let end = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let phase = lock(&self.0.state).phase;
+            if phase.is_quiet() {
+                return;
+            }
+            if phase != Phase::Undoing {
+                let _ = self.cancel_run();
+                if std::time::Instant::now() > end {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// Undo of a run that is not this session's: from the folder's journal.

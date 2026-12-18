@@ -10,11 +10,11 @@ const easeOut = k => 1 - Math.pow(1 - k, 3), easeIn = k => k*k*k;
 const seg = (v, a, b) => clamp((v - a)/(b - a));
 const rnd = i => { const x = Math.sin(i*127.1 + 3.7) * 43758.5453; return x - Math.floor(x); };
 /* what the canvas writes: the big number, its unit, and the two small lines under "Click the black hole" (all fed by main.js) */
-const view = { num: '…', unit: 'GB', idleSub: 'Looks exactly the same afterwards', tag: 'SWALLOWED FOR GOOD', workSub: 'Saving originals, then compressing' };
+const view = { num: '…', unit: 'GB', was: '', idleSub: 'Looks exactly the same afterwards', tag: 'SWALLOWED FOR GOOD', workSub: 'Saving originals, then compressing' };
 const gb = () => view.num;
 
 /* little procedural snapshots, so the things being squeezed look like photos */
-const PHOTOS = Array.from({ length: 12 }, (_, i) => {
+const DRAWN = Array.from({ length: 12 }, (_, i) => {
   const c = document.createElement('canvas'); c.width = 96; c.height = 76; const g = c.getContext('2d');
   g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, 96, 76);
   const hue = (i*67) % 360, sky = g.createLinearGradient(0, 5, 0, 60);
@@ -25,10 +25,17 @@ const PHOTOS = Array.from({ length: 12 }, (_, i) => {
     for (let x = 5; x <= 91; x += 14) g.lineTo(x, 34 + n*12 + rnd(i*9 + x + n)*18); g.lineTo(91, 63); g.fill(); });
   return c;
 });
-function photo(i, x, y, s, rot = 0, sx = 1, sy = 1, a = 1) {
-  if (s <= .5 || a <= 0) return;
-  ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sx, sy);
-  ctx.drawImage(PHOTOS[i % 12], -s/2, -s*.4, s, s*.79); ctx.restore();
+/* what orbits the hole: the drawn snapshots until the chosen folder's own pictures arrive */
+let PHOTOS = DRAWN, photoSet = 0;
+function setPhotos(urls) {
+  const mine = ++photoSet;
+  if (!urls || !urls.length) { PHOTOS = DRAWN; return; }
+  Promise.all(urls.map(u => new Promise(res => {
+    const im = new Image();
+    im.onload = () => { const c = document.createElement('canvas'); c.width = 192; c.height = 152; c.real = true; c.getContext('2d').drawImage(im, 10, 10, 172, 116); res(c); };
+    im.onerror = () => res(null);
+    im.src = u;
+  }))).then(cards => { const ok = cards.filter(Boolean); if (mine === photoSet) PHOTOS = ok.length ? ok : DRAWN; });
 }
 function text(s, x, y, size, color, w = 800, align = 'center') {
   ctx.font = `${w} ${size}px Brico`; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);

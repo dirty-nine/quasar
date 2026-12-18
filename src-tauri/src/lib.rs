@@ -21,7 +21,7 @@ compile_error!(
 );
 
 use squeeze_service::{
-    display_path, BackupChoice, Estimate, ResumeInfo, RestoreReport, RunStarted, ScanReport, UndoInfo, Service, ServiceConfig,
+    display_path, BackupChoice, Comparison, Estimate, ResumeInfo, RestoreReport, RunStarted, ScanReport, UndoInfo, Service, ServiceConfig,
     ServiceError, StateInfo, TechniqueInfo,
 };
 use squeeze_core::Settings;
@@ -53,6 +53,9 @@ pub const COMMANDS: &[&str] = &[
     "resume_interrupted",
     "delete_backup",
     "default_folder",
+    "thumbnails",
+    "compare",
+    "close_run",
 ];
 
 /// Every event the UI can `listen` to (payload types in `squeeze_service::dto`).
@@ -206,6 +209,24 @@ async fn default_folder<R: Runtime>(app: AppHandle<R>) -> CmdResult<Option<Strin
     Ok(p.picture_dir().or_else(|_| p.document_dir()).or_else(|_| p.home_dir()).ok().map(|d| display_path(&d)))
 }
 
+#[tauri::command(rename_all = "snake_case")]
+async fn thumbnails(service: State<'_, Service>, path: String, recursive: bool) -> CmdResult<Vec<String>> {
+    let s = svc(&service);
+    blocking(move || s.thumbnails(&path, recursive)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn compare(service: State<'_, Service>, path: String, n: u64, zoom: bool) -> CmdResult<Option<Comparison>> {
+    let s = svc(&service);
+    blocking(move || s.compare(&path, n, zoom)).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn close_run(service: State<'_, Service>, path: String) -> CmdResult<()> {
+    let s = svc(&service);
+    blocking(move || s.close_run(&path)).await
+}
+
 /// The invoke handler with every command of [`COMMANDS`].
 pub fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -230,6 +251,9 @@ pub fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + 
         resume_interrupted,
         delete_backup,
         default_folder,
+        thumbnails,
+        compare,
+        close_run,
     ]
 }
 
@@ -266,6 +290,22 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(handler())
+        // Closing mid-run saves the place by itself: the window goes at once,
+        // the engine stops cleanly behind it, then the app exits.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let service = window.state::<Service>().inner().clone();
+                if !service.get_state().phase.is_quiet() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    let window = window.clone();
+                    std::thread::spawn(move || {
+                        service.wind_down();
+                        let _ = window.destroy();
+                    });
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running quasar");
 }
@@ -419,7 +459,7 @@ mod tests {
 
     #[test]
     fn command_and_event_lists_are_stable() {
-        assert_eq!(COMMANDS.len(), 21);
+        assert_eq!(COMMANDS.len(), 24);
         assert_eq!(
             EVENTS,
             &["estimate_progress", "backup_progress", "progress", "file_done", "run_state", "run_finished", "undo_progress"]
@@ -452,7 +492,19 @@ mod tests {
         assert_eq!(bundle["windows"]["nsis"]["installMode"], "currentUser");
 
         let cap = json(include_str!("../capabilities/main.json"));
-        assert_eq!(cap["permissions"], serde_json::json!(["core:default"]), "capability stays minimal");
+        assert_eq!(
+            cap["permissions"],
+            serde_json::json!([
+                "core:default",
+                "core:window:allow-start-dragging",
+                "core:window:allow-internal-toggle-maximize",
+                "core:window:allow-minimize",
+                "core:window:allow-toggle-maximize",
+                "core:window:allow-is-maximized",
+                "core:window:allow-close"
+            ]),
+            "capability stays minimal: core plus the app's own window buttons"
+        );
         let side = json(include_str!("../tauri.sidecars.conf.json"));
         assert!(side.get("app").is_none() && side.get("plugins").is_none());
     }

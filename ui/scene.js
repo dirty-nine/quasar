@@ -6,8 +6,9 @@ function glass(i, x, y, s, rot = 0, a = 1, sx = 1, sy = 1) {
   const w = s, h = s*.76, r = Math.min(10, s*.15);
   ctx.save(); ctx.globalAlpha = a; ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sx, sy);
   rr(-w/2, -h/2, w, h, r); const body = ctx.createLinearGradient(-w/2, -h/2, w/2, h/2); body.addColorStop(0, '#ffffff30'); body.addColorStop(.5, '#ffffff0d'); body.addColorStop(1, '#ffffff1c'); ctx.fillStyle = body; ctx.fill();
-  ctx.save(); rr(-w/2 + 3, -h/2 + 3, w - 6, h - 6, Math.max(2, r - 3)); ctx.clip(); ctx.globalAlpha = a*.7; ctx.drawImage(PHOTOS[i % 12], 5, 5, 86, 58, -w/2 + 3, -h/2 + 3, w - 6, h - 6);
-  ctx.globalAlpha = a; const sh = ctx.createLinearGradient(-w/2, -h/2, w*.15, h*.15); sh.addColorStop(0, '#ffffff66'); sh.addColorStop(.45, '#ffffff10'); sh.addColorStop(.46, '#fff0'); ctx.fillStyle = sh; ctx.fillRect(-w/2, -h/2, w, h); ctx.restore();
+  const pic = PHOTOS[i % PHOTOS.length], k = pic.width / 96;
+  ctx.save(); rr(-w/2 + 3, -h/2 + 3, w - 6, h - 6, Math.max(2, r - 3)); ctx.clip(); ctx.globalAlpha = a*(pic.real ? .8 : .7); ctx.drawImage(pic, 5*k, 5*k, 86*k, 58*k, -w/2 + 3, -h/2 + 3, w - 6, h - 6);
+  ctx.globalAlpha = pic.real ? a*.45 : a; const sh = ctx.createLinearGradient(-w/2, -h/2, w*.15, h*.15); sh.addColorStop(0, '#ffffff66'); sh.addColorStop(.45, '#ffffff10'); sh.addColorStop(.46, '#fff0'); ctx.fillStyle = sh; ctx.fillRect(-w/2, -h/2, w, h); ctx.restore();
   ctx.lineWidth = 1.3; rr(-w/2, -h/2, w, h, r); const rim = ctx.createLinearGradient(-w/2, -h/2, w/2, h/2); rim.addColorStop(0, '#ffffffee'); rim.addColorStop(.35, '#ffffff40'); rim.addColorStop(.7, '#ffffff22'); rim.addColorStop(1, '#ffffff99'); ctx.strokeStyle = rim; ctx.stroke();
   ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = 1; ctx.globalAlpha = a*.35;
   ctx.save(); ctx.translate(-.9, 0); rr(-w/2, -h/2, w, h, r); ctx.strokeStyle = '#4de3ff'; ctx.stroke(); ctx.restore();
@@ -75,10 +76,15 @@ void main(){
       const a = rnd(i+1)*TAU + t*(.05 + 14/home*.6) + suck*suck*7;
       const x = cx + Math.cos(a)*d*1.35, y = cy + Math.sin(a)*d*.62 - Math.cos(a)*d*.16;
       const dir = Math.atan2(cy - y, cx - x), s = (30 + rnd(i+2)*34)*(1 - suck*.7);
-      glass(i, x, y, s, suck ? dir : Math.sin(t*.5 + i)*.4, suck > .93 ? 0 : 1, 1 + suck*.9, 1 - suck*.3);
+      const near = ((x - 485)/215)**2 + ((y - 105)/75)**2;   // thin out in front of the numbers so they stay readable
+      glass(i, x, y, s, suck ? dir : Math.sin(t*.5 + i)*.4, suck > .93 ? 0 : clamp(near*near, .12), 1 + suck*.9, 1 - suck*.3);
     }
     ttext(NAME, 30, 38, 24, '#f6efe8e6', 'disp', 'left', 8);
     ttext(gb(), 450, 92, 92, '#fff6ee', 'disp', 'center', 4);
+    if (view.was && state !== 'idle') {   // the original size, faint, beside the falling number
+      ctx.font = `300 92px ${F_DISP}`; ctx.letterSpacing = '4px'; const x = 450 + ctx.measureText(gb()).width / 2 + 20; ctx.letterSpacing = '0px';
+      ttext('was', x, 82, 12, '#f6efe866', 'cap', 'left', 3); ttext(view.was, x, 102, 17, '#f6efe877', 'ui', 'left', 1);
+    }
     ttext(view.unit + (state === 'done' ? '  ·  ' + view.tag : '  ·  OF PHOTOS'), 450, 146, 13, '#f6efe8bb', 'cap', 'center', 5);
     if (state === 'idle') { ttext('Click the black hole', 450, 494, 24, '#fff6eeff', 'ui', 'center', 2.5); ttext(view.idleSub, 450, 522, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
     else if (state === 'working') { ttext('Click the black hole to pause', 450, 494, 20, '#fff6eecc', 'ui', 'center', 2); ttext(view.workSub, 450, 520, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
