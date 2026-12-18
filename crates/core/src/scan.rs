@@ -1,6 +1,7 @@
 //! Directory walk, classification and grouping.
 
 use crate::{FileEntry, FileKind, GroupId, Result};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
@@ -57,7 +58,7 @@ fn magic_ext(path: &Path) -> Option<(FileKind, String)> {
     Some((kind, t.extension().to_string()))
 }
 
-fn classify(path: &Path, ext: &str) -> (FileKind, String) {
+fn classify(path: &Path, ext: &str, read_content: bool) -> (FileKind, String) {
     if RAW_EXTS.contains(&ext) {
         return (FileKind::Raw, ext.to_string());
     }
@@ -71,7 +72,7 @@ fn classify(path: &Path, ext: &str) -> (FileKind, String) {
     } else {
         None
     };
-    match (by_ext, magic_ext(path)) {
+    match (by_ext, if read_content { magic_ext(path) } else { None }) {
         (Some(k), Some((mk, me))) if k == mk => {
             if canon(&me) == canon(ext) || (k == FileKind::Video && canon(&me) == "mp4" && canon(ext) == "mp4") {
                 (k, ext.to_string())
@@ -130,6 +131,23 @@ fn note_error(unreadable: &mut Vec<(PathBuf, String)>, f: WalkFail) -> Result<()
 }
 
 pub fn scan_with_report(root: &Path, recursive: bool) -> Result<ScanReport> {
+    walk_folder(root, recursive, true, None)
+}
+
+/// [`scan_with_report`] that never opens a file: kinds come from the file
+/// names alone. For showing sizes and previews of a big folder at once; a
+/// run always uses the full scan.
+pub fn scan_quick(root: &Path, recursive: bool) -> Result<ScanReport> {
+    walk_folder(root, recursive, false, None)
+}
+
+/// [`scan_with_report`] that stops with [`crate::Error::Cancelled`] once
+/// `cancel` is set.
+pub fn scan_cancellable(root: &Path, recursive: bool, cancel: &AtomicBool) -> Result<ScanReport> {
+    walk_folder(root, recursive, true, Some(cancel))
+}
+
+fn walk_folder(root: &Path, recursive: bool, read_content: bool, cancel: Option<&AtomicBool>) -> Result<ScanReport> {
     let root = extend(root);
     std::fs::metadata(&root)?;
     let mut walk = WalkDir::new(&root).follow_links(false).sort_by_file_name();
@@ -141,6 +159,9 @@ pub fn scan_with_report(root: &Path, recursive: bool) -> Result<ScanReport> {
     let mut skipped_links: Vec<(PathBuf, String)> = Vec::new();
     let mut it = walk.into_iter();
     while let Some(next) = it.next() {
+        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            return Err(crate::Error::Cancelled);
+        }
         let entry = match next {
             Ok(e) => e,
             Err(e) => {
@@ -161,7 +182,9 @@ pub fn scan_with_report(root: &Path, recursive: bool) -> Result<ScanReport> {
         // Only symlinks and junctions are skipped; cloud placeholders and
         // other reparse points are ordinary entries (crate::links).
         let quick_link = entry.path_is_symlink() || entry.file_type().is_symlink();
-        let link = if quick_link || cfg!(windows) {
+        // Junctions only show in the full metadata, which opens the entry: a
+        // quick scan asks for folders only.
+        let link = if quick_link || (cfg!(windows) && (read_content || is_dir)) {
             match std::fs::symlink_metadata(entry.path()).and_then(|m| crate::links::entry_link(entry.path(), &m)) {
                 Ok(l) => l,
                 Err(e) => {
@@ -202,7 +225,7 @@ pub fn scan_with_report(root: &Path, recursive: bool) -> Result<ScanReport> {
         };
         let ext_raw = entry.path().extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let (kind, ext) =
-            if is_squeeze_temp(&name) { (FileKind::Other, ext_raw) } else { classify(entry.path(), &ext_raw) };
+            if is_squeeze_temp(&name) { (FileKind::Other, ext_raw) } else { classify(entry.path(), &ext_raw, read_content) };
         out.push(FileEntry {
             path: entry.path().to_path_buf(),
             kind,

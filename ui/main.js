@@ -36,7 +36,7 @@ const errText = e => ({
 
 /* ---------- screens ---------- */
 function setState(s) {
-  state = s; tw = 0; $('#win').dataset.state = s;
+  state = s; tw = 0; $('#win').dataset.state = s; view.workHint = 'Click the black hole to pause';
   vis(els.top, s === 'idle'); vis(els.dock, s === 'idle'); vis(els.paused, s === 'paused'); vis(els.done, s === 'done'); vis(els.cmp, false);
   if (s === 'idle') view.was = '';
   if (s !== 'idle') els.opts.classList.add('hide');
@@ -53,20 +53,29 @@ function pausedCard(text) {
 }
 function idleView() {
   if (state !== 'idle') return;
-  if (F.scanning || !F.scan) { view.num = '…'; view.unit = 'GB'; return; }
+  if (F.scanning || !F.scan) { view.num = F.scanning ? '…' : '0.0'; view.unit = 'GB'; return; }
   const f = fmt(eligible()); view.num = f.num; view.unit = f.unit;
 }
 function eligible() {
   if (!F.scan || !S) return 0;
-  return F.scan.by_kind.reduce((n, k) => n + (k.kind === 'image' && S.images || k.kind === 'video' && S.videos ? k.bytes : 0), 0);
+  return F.scan.by_kind.reduce((n, k) => n + (k.kind === 'image' && S.images || k.kind === 'video' && S.videos && S.mode !== 'Lossless' ? k.bytes : 0), 0);
+}
+
+/* What the small line under "Click the black hole" says about this folder. */
+function folderNote() {
+  if (!F.scan) return '';
+  const videos = S.videos && S.mode === 'Lossless' && F.scan.by_kind.some(k => k.kind === 'video' && k.bytes);
+  if (!eligible()) return videos ? 'Videos can’t shrink in Perfect quality. Turn it off to include them.' : 'Nothing here to shrink. Pick another folder.';
+  return videos ? 'Videos are left alone in Perfect quality' : '';
 }
 
 /* ---------- folder + scan ---------- */
 const base = p => { const m = String(p).replace(/[\\/]+$/, '').split(/[\\/]/); return m[m.length - 1] || p; };
+const showFolder = p => { const el = $('#folder'); el.textContent = base(p); el.title = p; };
 async function chooseFolder(path) {
   const my = ++F.seq;
-  F.folder = path; F.scan = null; F.resume = null; F.optOutOk = false; LS.set('quasar.folder', path);
-  $('#folder').textContent = base(path); msg(); idleView();
+  F.folder = path; F.scan = null; F.scanning = null; F.resume = null; F.optOutOk = false; LS.set('quasar.folder', path);
+  showFolder(path); msg(); idleView();
   const r = await API.findResumable(path).catch(() => null);
   if (my !== F.seq) return;
   if (r && state === 'idle') { showResume(r); doScan(my); return; }
@@ -78,14 +87,14 @@ function doScan(my = F.seq) {
   const p = API.scanFolder(folder, S.recursive).then(rep => {
     if (my !== F.seq || folder !== F.folder) return;
     F.scan = rep; F.scanning = null;
-    if (state === 'idle') { if (!eligible()) msg('Nothing here to shrink. Pick another folder.'); idleView(); }
+    if (state === 'idle') { msg(folderNote()); idleView(); }
     showPhotos(folder);
     if (F.resume && state === 'paused') { F.before = eligible() + F.resume.saved_bytes; view.was = fmtS(F.before); shown = shownTarget = Math.max(0, F.before - F.resume.saved_bytes); }
   }).catch(e => {
     if (my !== F.seq) return;
     F.scan = null; F.scanning = null; msg(errText(e)); idleView();
   });
-  F.scanning = p; idleView(); return p;
+  F.scanning = p; if (state === 'idle') msg('Looking through your folder…'); idleView(); return p;
 }
 function showPhotos(folder) {
   const key = folder + '|' + S.recursive;
@@ -115,7 +124,7 @@ function applyUi(s, keepBackup) {
   if (!keepBackup) { $('#so').checked = $('[data-safe]').checked = s.backup; }
 }
 function onSettings(rescan) {
-  S = collect(); F.optOutOk = false; if (state === 'idle') { msg(); idleView(); }
+  S = collect(); F.optOutOk = false; if (state === 'idle') { msg(F.scanning ? 'Looking through your folder…' : folderNote()); idleView(); }
   clearTimeout(saveTimer); saveTimer = setTimeout(() => API.saveSettings({ ...S, backup: true }).catch(() => {}), 400);   // a safety-copy opt-out is per run and never saved
   if (rescan) rescanSoon();
 }
@@ -133,11 +142,11 @@ async function startFlow() {
     if (F.scanning) await F.scanning;
     if (!F.scan) throw Object.assign(new Error('scan'), { code: 'bad_folder' });
     F.before = eligible(); view.was = F.before ? fmtS(F.before) : '';
-    if (!F.before) { F.run = null; setState('idle'); msg('Nothing here to shrink. Pick another folder.'); idleView(); return; }
+    if (!F.before) { F.run = null; setState('idle'); msg(folderNote()); idleView(); return; }
     shown = shownTarget = F.before; F.run.phase = 'backup'; view.workSub = S.backup ? 'Saving originals, then compressing' : 'Compressing';
     API.saveSettings({ ...S, backup: true }).catch(() => {});
     const r = await API.startRun(F.folder, S, S.backup);
-    if (F.run) { F.run.total = r.total_files; F.run.phase = 'run'; view.workSub = 'Compressing'; }
+    if (F.run) { F.run.total = r.total_files; F.run.phase = 'run'; view.workSub = 'Compressing'; view.workHint = 'Click the black hole to pause'; }
   } catch (e) {
     if (F.finishing || state === 'done') return;
     F.run = null; pd = pt = 0; setState('idle');
@@ -147,7 +156,7 @@ async function startFlow() {
 }
 async function doPause() {
   if (!F.run || state !== 'working') return;
-  if (F.run.phase === 'backup') { API.cancelRun().catch(() => {}); return; }   // still writing the safety copy: stop it, nothing has been changed yet
+  if (F.run.phase === 'scan' || F.run.phase === 'backup') { API.cancelRun().catch(() => {}); return; }   // still looking or writing the safety copy: stop, nothing has been changed yet
   if (F.run.phase !== 'run') return;
   setState('paused'); pausedCard();
   try { await API.pauseRun(); } catch { if (state === 'paused') { setState('working'); } }
@@ -182,7 +191,14 @@ function onProgress(p) {
   pt = Math.max(pt, mapP(r.done, r.total)); shownTarget = Math.max(0, F.before - r.saved);
   if (state === 'paused') pausedCard();
 }
-function onBackup(b) { const r = F.run; if (r && r.phase !== 'run') { pt = Math.max(pt, 0.05 * (b.total_bytes ? b.done_bytes / b.total_bytes : 1)); } }
+function onBackup(b) {
+  const r = F.run; if (!r || r.phase === 'run') return;
+  r.phase = 'backup';
+  const part = b.total_bytes ? b.done_bytes / b.total_bytes : 1;
+  pt = Math.max(pt, 0.05 * part);
+  view.workSub = b.stage === 'writing' && part < 1 ? `Saving your originals first  ·  ${Math.floor(part * 100)}% of ${fmtS(b.total_bytes)}` : 'Checking the safety copy. Big folders take a while.';
+  view.workHint = 'Click the black hole to stop';
+}
 function onFinished(s) {
   F.summary = s; if (F.cancelling) { F.cancelling(s); return; }
   if (s.stopped_reason && s.stopped_reason !== 'cancelled') {   // disk full or an internal stop: a calm pause, the run can be resumed
@@ -333,8 +349,12 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !els.cmp.classList.
 $('#o-compare').checked = LS.get('quasar.compare') !== '0';
 $('#o-compare').addEventListener('change', e => LS.set('quasar.compare', e.target.checked ? '1' : '0'));
 
+/* nothing on screen is a file: no right-click menu, nothing to drag out */
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('dragstart', e => e.preventDefault());
+
 /* ---------- options ---------- */
-const QCAP = { lossless: 'Same pixels, packed tighter. Nothing about your photos changes. The savings are modest, and videos can save almost nothing.',
+const QCAP = { lossless: 'Same pixels, packed tighter. Nothing about your photos changes. The savings are modest. Videos are left alone.',
   invisible: "Drops detail your eyes can't pick up. Usually saves a lot more, and you won't see a difference.",
   smallest: 'Biggest savings. Some fine detail is lost, and you choose how much below.' };
 function mode(v) { $('#qcap').textContent = QCAP[v]; $('#detail').classList.toggle('on', v === 'smallest'); $('#dq').checked = v === 'lossless'; }
@@ -366,7 +386,7 @@ async function boot() {
   }
   const st = await API.getState().catch(() => null);
   if (st && (st.phase === 'running' || st.phase === 'paused' || st.phase === 'backing_up') && st.folder) {   // the page was reloaded mid-run: pick it up
-    F.folder = st.folder; $('#folder').textContent = base(st.folder);
+    F.folder = st.folder; showFolder(st.folder);
     await doScan(F.seq); F.before = eligible(); shown = shownTarget = F.before; view.was = fmtS(F.before);
     F.run = { phase: st.phase === 'backing_up' ? 'backup' : 'run', live: true, done: 0, total: 0, saved: 0, backup: true }; pd = pt = .05;
     setState(st.phase === 'paused' ? 'paused' : 'working'); if (state === 'paused') pausedCard();

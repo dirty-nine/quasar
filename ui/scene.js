@@ -87,5 +87,5 @@ void main(){
     }
     ttext(view.unit + (state === 'done' ? '  ·  ' + view.tag : '  ·  OF PHOTOS'), 450, 146, 13, '#f6efe8bb', 'cap', 'center', 5);
     if (state === 'idle') { ttext('Click the black hole', 450, 494, 24, '#fff6eeff', 'ui', 'center', 2.5); ttext(view.idleSub, 450, 522, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
-    else if (state === 'working') { ttext('Click the black hole to pause', 450, 494, 20, '#fff6eecc', 'ui', 'center', 2); ttext(view.workSub, 450, 520, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
+    else if (state === 'working') { ttext(view.workHint, 450, 494, 20, '#fff6eecc', 'ui', 'center', 2); ttext(view.workSub, 450, 520, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
   } };

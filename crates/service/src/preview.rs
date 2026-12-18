@@ -107,7 +107,7 @@ fn shuffle<T>(v: &mut [T]) {
 /// Up to 18 small JPEG thumbnails of random photos (then videos) of `folder`.
 pub(crate) fn thumbnails(folder: &Path, recursive: bool) -> Vec<String> {
     let gen = GENERATION.load(Ordering::SeqCst);
-    let Ok(all) = scan::scan(folder, recursive) else { return Vec::new() };
+    let Ok(all) = scan::scan_quick(folder, recursive).map(|r| r.entries) else { return Vec::new() };
     let (mut images, mut videos): (Vec<FileEntry>, Vec<FileEntry>) = all
         .into_iter()
         .filter(|e| matches!(e.kind, FileKind::Image | FileKind::Video) && e.size < 1 << 30)

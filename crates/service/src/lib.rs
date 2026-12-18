@@ -39,11 +39,10 @@ use squeeze_core::backup::{self, BackupHooks, BackupInfo};
 use squeeze_core::cancel::{self, CancelToken};
 use squeeze_core::compressor::Registry;
 use squeeze_core::estimate;
-use squeeze_core::index::Index;
 use squeeze_core::presets;
 use squeeze_core::scan;
 use squeeze_core::scheduler::{self, BackupState, Job, JobControl, StopReason, Summary};
-use squeeze_core::{adapters, FileEntry, FileKind, Settings};
+use squeeze_core::{adapters, FileEntry, FileKind, Mode, Settings};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -270,7 +269,9 @@ fn eligible(entries: Vec<FileEntry>, reg: &Registry, s: &Settings) -> Vec<FileEn
         .filter(|f| {
             let wanted = match f.kind {
                 FileKind::Image => s.images,
-                FileKind::Video => s.videos,
+                // A camera video re-encoded losslessly is always bigger: in
+                // that mode videos are not encoded, nor copied into the backup.
+                FileKind::Video => s.videos && !matches!(s.mode, Mode::Lossless),
                 FileKind::Raw => s.include_raw,
                 FileKind::Sidecar | FileKind::Other => false,
             };
@@ -572,29 +573,43 @@ impl Service {
 
     /// Scans the folder, stores it in the folder's index and reports totals.
     pub fn scan_folder(&self, path: &str, recursive: bool) -> ServiceResult<ScanReport> {
-        self.op("scan a folder", Phase::Scanning, Active::None, || {
+        // Read-only and outside the state machine, so picking another folder
+        // while a big one is still being looked through never says "busy".
+        {
+            let st = lock(&self.0.state);
+            if !st.phase.is_quiet() {
+                return Err(ServiceError::busy("scan a folder", st.phase));
+            }
+        }
+        guarded("scan a folder", || {
             let canon = canonical_folder(path)?;
-            lock(&self.0.state).folder = Some(canon.clone());
-            let rep = scan::scan_with_report(&canon, recursive)
+            let rep = scan::scan_quick(&canon, recursive)
                 .map_err(|e| io_err(code::BAD_FOLDER, "Cannot scan", &canon, e))?;
-            let dir = self.0.cfg.data_dir.join("index");
-            fs::create_dir_all(&dir).map_err(|e| io_err(code::IO, "Cannot create", &dir, e))?;
-            let internal = |e: squeeze_core::Error| ServiceError::new(code::INTERNAL, format!("scan index: {e}"));
-            let idx = Index::open(&dir.join(format!("{}.sqlite", folder_key(&canon)))).map_err(internal)?;
-            idx.replace_all(&rep.entries).map_err(internal)?;
-            let by_kind: Vec<KindTotal> = idx
-                .totals_by_kind()
-                .map_err(internal)?
-                .into_iter()
-                .map(|(k, files, bytes)| KindTotal { kind: k.into(), files, bytes })
-                .collect();
-            let by_dir = idx
-                .totals_by_dir()
-                .map_err(internal)?
+            {
+                let mut st = lock(&self.0.state);
+                if st.phase.is_quiet() {
+                    st.folder = Some(canon.clone());
+                }
+            }
+            let mut kinds: Vec<(FileKind, u64, u64)> = Vec::new();
+            let mut dirs: std::collections::BTreeMap<&Path, u64> = Default::default();
+            for e in &rep.entries {
+                match kinds.iter_mut().find(|k| k.0 == e.kind) {
+                    Some(k) => {
+                        k.1 += 1;
+                        k.2 += e.size;
+                    }
+                    None => kinds.push((e.kind, 1, e.size)),
+                }
+                *dirs.entry(e.path.parent().unwrap_or(&canon)).or_default() += e.size;
+            }
+            let by_kind: Vec<KindTotal> =
+                kinds.into_iter().map(|(k, files, bytes)| KindTotal { kind: k.into(), files, bytes }).collect();
+            let by_dir = dirs
                 .into_iter()
                 .map(|(d, bytes)| DirTotal {
                     relative: d.strip_prefix(&canon).map(|r| r.to_string_lossy().into_owned()).unwrap_or_default(),
-                    dir: display_path(&d),
+                    dir: display_path(d),
                     bytes,
                 })
                 .collect();
@@ -748,7 +763,9 @@ impl Service {
                 ));
             }
         }
-        let entries = scan::scan(&canon, s.recursive).map_err(|e| io_err(code::BAD_FOLDER, "Cannot scan", &canon, e))?;
+        let entries = scan::scan_cancellable(&canon, s.recursive, &flag)
+            .map_err(|e| ServiceError::from_core(code::BAD_FOLDER, e))?
+            .entries;
         let files = eligible(entries, &self.0.reg, s);
         if files.is_empty() {
             return Err(ServiceError::new(

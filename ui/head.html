@@ -8,6 +8,9 @@
   :root { --g1: #ffb36b; --g2: #ff5c8a; --g3: #9a6bff; --grad: linear-gradient(115deg, var(--g1), var(--g2) 52%, var(--g3)); --ink: #f6efe8; --dim: #f6efe8b3; --faint: #f6efe875;
     --glass: linear-gradient(150deg, #ffffff2a, #ffffff0a 60%, #ffffff12); --edge: inset 0 1px 0 #ffffff59, inset 0 -1px 0 #ffffff12, inset 1px 0 0 #ffffff1f, 0 24px 60px #000a; }
   * { box-sizing: border-box; margin: 0; }
+  body { user-select: none; -webkit-user-select: none; }
+  img, canvas { -webkit-user-drag: none; }
+  #folder { display: block; max-width: 150px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   body { background: #020207; color: var(--ink); font: 300 17px/1.4 "Nirmala UI", "Segoe UI", sans-serif; letter-spacing: .04em; padding: 18px 10px 40px; overflow: hidden; }
   button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; letter-spacing: .01em; }
   button:focus-visible, input:focus-visible + i, input:focus-visible + span { outline: 2px solid #ffffffcc; outline-offset: 3px; }

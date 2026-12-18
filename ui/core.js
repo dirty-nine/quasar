@@ -10,7 +10,7 @@ const easeOut = k => 1 - Math.pow(1 - k, 3), easeIn = k => k*k*k;
 const seg = (v, a, b) => clamp((v - a)/(b - a));
 const rnd = i => { const x = Math.sin(i*127.1 + 3.7) * 43758.5453; return x - Math.floor(x); };
 /* what the canvas writes: the big number, its unit, and the two small lines under "Click the black hole" (all fed by main.js) */
-const view = { num: '…', unit: 'GB', was: '', idleSub: 'Looks exactly the same afterwards', tag: 'SWALLOWED FOR GOOD', workSub: 'Saving originals, then compressing' };
+const view = { num: '…', unit: 'GB', was: '', workHint: 'Click the black hole to pause', idleSub: 'Looks exactly the same afterwards', tag: 'SWALLOWED FOR GOOD', workSub: 'Saving originals, then compressing' };
 const gb = () => view.num;
 
 /* little procedural snapshots, so the things being squeezed look like photos */
