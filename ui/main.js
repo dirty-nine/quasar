@@ -184,10 +184,18 @@ function showResume(r) {
   setState('paused'); pausedCard();
 }
 
+/* One video takes minutes, and the file count stands still meanwhile: say what is happening. */
+setInterval(async () => {
+  if (state !== 'working' || !F.run || F.run.phase !== 'run') return;
+  const a = await API.activity().catch(() => null);
+  if (state !== 'working' || !F.run || F.run.phase !== 'run') return;
+  view.workSub = a ? a[0] + (a[1] == null ? '' : `  ·  ${a[1]}%`) : 'Compressing';
+}, 1000);
+
 /* ---------- engine events: they only store numbers; the frame loop draws them ---------- */
 function onProgress(p) {
   const r = F.run; if (!r || F.finishing) return;
-  r.done = Math.max(r.done, p.done); r.total = Math.max(p.total, r.done); r.saved = Math.max(r.saved, p.saved_bytes); r.phase = 'run';
+  r.done = Math.max(r.done, p.done); r.total = Math.max(p.total, r.done); r.saved = Math.max(r.saved, p.saved_bytes); r.phase = 'run'; view.workHint = 'Click the black hole to pause';   // a resumed run re-checks the safety copy first, which changes the hint
   pt = Math.max(pt, mapP(r.done, r.total)); shownTarget = Math.max(0, F.before - r.saved);
   if (state === 'paused') pausedCard();
 }

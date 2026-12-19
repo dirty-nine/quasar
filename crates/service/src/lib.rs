@@ -527,6 +527,11 @@ impl Service {
 
     // ------------------------------------------------------------- queries
 
+    /// The long step running right now ("Shrinking a video", 34), if any.
+    pub fn activity(&self) -> Option<(&'static str, Option<u8>)> {
+        squeeze_core::activity::current()
+    }
+
     pub fn get_state(&self) -> StateInfo {
         let st = lock(&self.0.state);
         StateInfo {

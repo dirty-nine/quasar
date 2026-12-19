@@ -23,6 +23,7 @@ const API = (() => {
     thumbnails: (path, recursive) => call('thumbnails', { path, recursive }),
     compare: (path, n, zoom) => call('compare', { path, n, zoom }),
     closeRun: path => call('close_run', { path }),
+    activity: () => call('activity'),
     win: tauri && tauri.window ? tauri.window.getCurrentWindow() : null,
     findUndoable: path => call('find_undoable', { path }),
     resumeInterrupted: path => call('resume_interrupted', { path }),

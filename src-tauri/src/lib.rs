@@ -56,6 +56,7 @@ pub const COMMANDS: &[&str] = &[
     "thumbnails",
     "compare",
     "close_run",
+    "activity",
 ];
 
 /// Every event the UI can `listen` to (payload types in `squeeze_service::dto`).
@@ -227,6 +228,26 @@ async fn close_run(service: State<'_, Service>, path: String) -> CmdResult<()> {
     blocking(move || s.close_run(&path)).await
 }
 
+#[tauri::command]
+fn activity(service: State<'_, Service>) -> Option<(&'static str, Option<u8>)> {
+    service.activity()
+}
+
+/// The PC must not doze off in the middle of a run; a long video run is
+/// easily left overnight. The screen may still turn off.
+#[cfg(windows)]
+fn stay_awake_while_working(service: Service) {
+    use squeeze_service::Phase;
+    use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+    // One thread of its own: Windows ties the request to the calling thread.
+    std::thread::spawn(move || loop {
+        let phase = service.get_state().phase;
+        let busy = !phase.is_quiet() && phase != Phase::Paused;
+        unsafe { SetThreadExecutionState(if busy { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+        std::thread::sleep(std::time::Duration::from_secs(5));
+    });
+}
+
 /// The invoke handler with every command of [`COMMANDS`].
 pub fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -254,6 +275,7 @@ pub fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + 
         thumbnails,
         compare,
         close_run,
+        activity,
     ]
 }
 
@@ -286,6 +308,8 @@ pub fn run() {
         .setup(|app| {
             let cfg = config_for(app.handle())?;
             let service = service_for(app.handle(), cfg);
+            #[cfg(windows)]
+            stay_awake_while_working(service.clone());
             app.manage(service);
             Ok(())
         })
@@ -459,7 +483,7 @@ mod tests {
 
     #[test]
     fn command_and_event_lists_are_stable() {
-        assert_eq!(COMMANDS.len(), 24);
+        assert_eq!(COMMANDS.len(), 25);
         assert_eq!(
             EVENTS,
             &["estimate_progress", "backup_progress", "progress", "file_done", "run_state", "run_finished", "undo_progress"]

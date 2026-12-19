@@ -392,6 +392,9 @@ fn enc_args(t: Target, enc: Enc, mode: &Mode, ordinal: usize, ext: &str, threads
             let (n264, n265) = hw_names(h);
             let name = if t == Target::H264 { n264 } else { n265 };
             let q = (crf + 3).to_string();
+            // AMD's encoder spends far more bits than the others at the same
+            // number: at 23 it made phone screen recordings 40% to 200% bigger.
+            let amf = (crf + if t == Target::H264 { 10 } else { 8 }).to_string();
             a.extend([cv, name.into()]);
             match h {
                 HwEncoder::Nvenc => a.extend(
@@ -401,7 +404,7 @@ fn enc_args(t: Target, enc: Enc, mode: &Mode, ordinal: usize, ext: &str, threads
                     a.extend(["-preset", "medium", "-global_quality", &q].map(String::from))
                 }
                 _ => a.extend(
-                    ["-rc", "cqp", "-qp_i", &q, "-qp_p", &q, "-qp_b", &q, "-quality", "quality"]
+                    ["-rc", "cqp", "-qp_i", &amf, "-qp_p", &amf, "-qp_b", &amf, "-quality", "quality"]
                         .map(String::from),
                 ),
             }
@@ -514,14 +517,37 @@ fn verify(src: &VideoInfo, out: &VideoInfo, expect_codec: &str, tmp: &Path, inpu
         }
     }
     if src.vfr {
-        let (a, b) = (video_packets(input)?, video_packets(tmp)?);
-        if a != b {
-            return bad(format!("frame count changed ({a} -> {b})"));
-        }
+        same_frames(video_packets(input)?, video_packets(tmp)?, || decoded_frames(input))?;
     } else if (src.fps - out.fps).abs() > 0.01 * src.fps.max(1.0) {
         return bad(format!("frame rate changed ({} -> {})", src.fps, out.fps));
     }
     Ok(())
+}
+
+/// Phone recordings can hold a few packets that never decode to a picture,
+/// and the encoder rightly leaves those out. So when the packet counts
+/// differ, the source's decoded frames are counted before calling it a loss.
+fn same_frames(src_packets: u64, out_packets: u64, src_decoded: impl FnOnce() -> Result<u64>) -> Result<()> {
+    if src_packets == out_packets {
+        return Ok(());
+    }
+    let frames = src_decoded()?;
+    if frames == out_packets {
+        return Ok(());
+    }
+    Err(Error::Tool(format!("output verification failed: frame count changed ({frames} -> {out_packets})")))
+}
+
+fn decoded_frames(p: &Path) -> Result<u64> {
+    let mut a = os(&["-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+        "stream=nb_read_frames", "-of", "csv=p=0"]);
+    a.push(p.into());
+    let out = run_checked(&FFPROBE, &a)?;
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .trim_end_matches(',')
+        .parse()
+        .map_err(|_| Error::Tool("could not count video frames".to_string()))
 }
 
 fn video_packets(p: &Path) -> Result<u64> {
@@ -615,8 +641,22 @@ impl Compressor for VideoCompressor {
             )));
         }
 
+        let mut plan: Vec<(Target, Enc)> = chain.into_iter().map(|e| (target, e)).collect();
+        // Long videos: try a few short pieces first, so an hour is not spent
+        // on a result that would be thrown away.
+        if !lossless && src.duration >= TRIAL_MIN_SECONDS {
+            if target != source_target {
+                plan.extend(encoder_chain(source_target, &src, s, false).into_iter().map(|e| (source_target, e)));
+            }
+            // With a graphics card, do not fall back to a many-times-slower encode.
+            if plan.iter().any(|(_, e)| matches!(e, Enc::Hw(_))) {
+                plan.retain(|(_, e)| matches!(e, Enc::Hw(_)));
+            }
+            plan = vec![self.first_worth_encoding(input, output, &src, &plan, s, &ext)?];
+        }
+
         let mut last: Option<Error> = None;
-        for enc in chain {
+        for (target, enc) in plan {
             match self.encode_once(input, output, &src, target, enc, s, &ext) {
                 Ok(()) => return Ok(()),
                 Err(e) => last = Some(e),
@@ -626,7 +666,87 @@ impl Compressor for VideoCompressor {
     }
 }
 
+/// Videos shorter than this are simply encoded.
+const TRIAL_MIN_SECONDS: f64 = 30.0;
+const TRIAL_PIECE_SECONDS: &str = "2";
+const TRIAL_POSITIONS: [f64; 3] = [0.2, 0.5, 0.8];
+
 impl VideoCompressor {
+    /// The first choice in `plan` whose trial pieces pass the size and quality
+    /// gates; a skip when none do. A trial that cannot run counts as a pass,
+    /// so the full encode still gets its chance (and reports the real error).
+    fn first_worth_encoding(
+        &self,
+        input: &Path,
+        output: &Path,
+        src: &VideoInfo,
+        plan: &[(Target, Enc)],
+        s: &Settings,
+        ext: &str,
+    ) -> Result<(Target, Enc)> {
+        let _busy = crate::activity::Guard::new("Testing a video");
+        let mut reason = SkipReason::NotSmaller;
+        for &(target, enc) in plan {
+            match self.trial(input, output, src, target, enc, s, ext) {
+                Ok(None) | Err(Error::Tool(_)) => return Ok((target, enc)),
+                Ok(Some(r)) => reason = r,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(Error::skip(reason, "a short trial shows this video would not get smaller at this quality"))
+    }
+
+    /// Encodes three short pieces; `Some` is why the whole video would be skipped.
+    #[allow(clippy::too_many_arguments)]
+    fn trial(
+        &self,
+        input: &Path,
+        output: &Path,
+        src: &VideoInfo,
+        target: Target,
+        enc: Enc,
+        s: &Settings,
+        ext: &str,
+    ) -> Result<Option<SkipReason>> {
+        let (mut before, mut after, mut score) = (0u64, 0u64, 0f32);
+        let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        for position in TRIAL_POSITIONS {
+            let piece = Staged::new(output, "video");
+            let encoded = Staged::new(output, "video");
+            let mut cut = os(&["-nostdin", "-hide_banner", "-loglevel", "error", "-noautorotate", "-ss"]);
+            cut.push(format!("{:.3}", src.duration * position).into());
+            cut.extend(os(&["-t", TRIAL_PIECE_SECONDS, "-i"]));
+            cut.push(input.into());
+            // `make_zero`: a copied piece starts at the keyframe before the seek
+            // point. Keep those frames visible, so the re-encode covers exactly
+            // the same frames as the bytes it is compared with.
+            cut.extend(os(&["-map", &format!("0:v:{}", src.video_ordinal), "-c", "copy", "-avoid_negative_ts", "make_zero"]));
+            cut.push(piece.path().into());
+            run_checked(&FFMPEG, &cut)?;
+
+            let mut a = os(&["-nostdin", "-hide_banner", "-loglevel", "error", "-noautorotate", "-i"]);
+            a.push(piece.path().into());
+            a.extend(enc_args(target, enc, &s.mode, 0, ext, encoder_threads()));
+            a.extend(os(&["-pix_fmt", &src.pix_fmt]));
+            a.extend(vsync_args());
+            a.push(encoded.path().into());
+            run_checked(&FFMPEG, &a)?;
+
+            before += size(piece.path());
+            after += size(encoded.path());
+            score += crate::quality::ssim(piece.path(), encoded.path())?;
+        }
+        Ok(if before == 0 || after == 0 {
+            None
+        } else if !crate::pipeline::passes_size_gate(before, after, s) {
+            Some(SkipReason::NotSmaller)
+        } else if !crate::quality::passes(score / TRIAL_POSITIONS.len() as f32, s) {
+            Some(SkipReason::QualityBelowThreshold)
+        } else {
+            None
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn encode_once(
         &self,
@@ -657,6 +777,9 @@ impl VideoCompressor {
             if matches!(ext, "mp4" | "mov") {
                 a.extend(os(&["-movflags", "+use_metadata_tags"]));
             }
+            let (_busy, report) = crate::activity::Guard::with_progress("Shrinking a video", src.duration);
+            a.extend(os(&["-nostats", "-progress"]));
+            a.push(report.into());
             a.push(staged.path().into());
             if let Err(e) = run_checked(&FFMPEG, &a) {
                 last = Some(e);
@@ -753,5 +876,38 @@ mod tests {
             assert_eq!(encoder_threads(), Some(1));
         });
         assert_eq!(encoder_threads(), None);
+    }
+
+    #[test]
+    fn a_long_video_that_cannot_shrink_is_never_fully_encoded() {
+        if !has_encoder("libx264") {
+            eprintln!("SKIPPED: ffmpeg with libx264 not available");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (src, out) = (dir.path().join("tight.mp4"), dir.path().join("out.mp4"));
+        let mut a = os(&["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=40",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "40", "-pix_fmt", "yuv420p"]);
+        a.push((&src).into());
+        run_checked(&FFMPEG, &a).unwrap();
+        // Software only, so the result does not depend on this PC's graphics card.
+        let s = Settings {
+            mode: Mode::VisuallyLossless,
+            enabled_techniques: vec!["video.x264".into()],
+            ..Settings::default()
+        };
+        let (r, runs) = crate::tool::record::runs(|| VideoCompressor.compress(&src, &out, &s));
+        assert!(matches!(r, Err(Error::Skip(_, _))), "{r:?}");
+        let full = runs.iter().filter(|(_, a)| a.iter().any(|x| x == "-map_metadata")).count();
+        assert_eq!(full, 0, "the whole video was encoded although a short trial shows it cannot shrink");
+    }
+
+    #[test]
+    fn source_packets_that_hold_no_picture_are_not_lost_frames() {
+        let never = || -> Result<u64> { panic!("decoding is only needed when the counts differ") };
+        assert!(same_frames(100, 100, never).is_ok());
+        // A phone recording: 100 packets, 98 of them decode, all 98 kept.
+        assert!(same_frames(100, 98, || Ok(98)).is_ok());
+        assert!(same_frames(100, 97, || Ok(98)).is_err());
     }
 }

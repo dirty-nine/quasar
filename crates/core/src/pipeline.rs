@@ -310,6 +310,7 @@ fn run(entry: &FileEntry, reg: &Registry, s: &Settings, temp_dir: &Path) -> Step
     }
 
     // 7. Quality gate. An SSIM error is never a pass.
+    let _busy = video.then(|| crate::activity::Guard::new("Checking a video"));
     let score = quality::ssim(&original_view, &candidate_view).map_err(|e| fail_with("quality check failed", &e))?;
     let ok = if lossless { score >= LOSSLESS_SSIM } else { quality::passes(score, s) };
     if !ok {
