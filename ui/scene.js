@@ -20,6 +20,91 @@ function ttext(s, x, y, size, color, kind = 'ui', align = 'center', spacing = 0)
   ctx.filter = size >= 60 ? 'url(#rm)' : 'none'; ctx.fillText(s, x + (align === 'center' ? spacing/2 : 0), y); ctx.filter = 'none'; ctx.letterSpacing = '0px';
 }
 
+/* The big number is a dial: only the digits that change roll down into place, stretched by motion blur, with a small bounce.
+   They speed up from rest, fade as they leave or arrive, and pass through soft edges, so no line shows. */
+const roll = { from: '', to: '', unit: 'GB', oldUnit: 'GB', at: -1e9, ms: 260, step: 35, dist: 84, width: 0 };
+const NUM_FONT = `300 92px ${F_DISP}`;
+const bounce = k => { const s = 2.2; k = clamp(k); k = k*k*(3 - 2*k) - 1; return 1 + k*k*((s + 1)*k + s); };
+/* the rolling digits are drawn apart, on a strip from y = 24 to 148, to fade its top and bottom */
+const strip = document.createElement('canvas'), sg = strip.getContext('2d');
+strip.width = W*2; strip.height = 124*2; sg.setTransform(2, 0, 0, 2, 0, -48);
+const edges = sg.createLinearGradient(0, 30, 0, 142);
+[[0, 0], [22/112, 1], [98/112, 1], [1, 0]].forEach(([at, a]) => edges.addColorStop(at, `rgba(0,0,0,${a})`));
+/* digits keyed by their place around the decimal point, so 99.98 to 100.0 lines up */
+const places = t => { const dot = t.indexOf('.') < 0 ? t.length : t.indexOf('.'), o = {}; [...t].forEach((c, i) => o[dot - i] = c); return o; };
+const rolling = now => now - roll.at < roll.ms + roll.step*Math.max(roll.from.length, roll.to.length);
+function bigNumber(now) {
+  // a falling number changes every frame: take a new value only about three times a second, so each roll can finish
+  if ((view.num !== roll.to || view.unit !== roll.unit) && (calm || !rolling(now) && now - roll.at >= 330))
+    Object.assign(roll, { from: roll.to, to: view.num, oldUnit: roll.unit, unit: view.unit, at: calm ? -1e9 : now });
+  ctx.font = NUM_FONT; ctx.letterSpacing = '0px';
+  const wide = c => c === undefined ? 0 : ctx.measureText(c).width + 4;
+  if (!rolling(now)) { roll.width = [...roll.to].reduce((n, c) => n + wide(c), 0); ttext(roll.to, 450, 92, 92, '#fff6ee', 'disp', 'center', 4); return; }
+  const A = places(roll.from), B = places(roll.to), keys = Object.keys({ ...A, ...B }).map(Number).sort((a, b) => b - a);
+  const grow = easeOut(clamp((now - roll.at)/roll.ms)), widths = keys.map(k => lerp(wide(A[k]), wide(B[k]), grow));
+  roll.width = widths.reduce((a, b) => a + b, 0);
+  let x = 452 - roll.width/2, turn = 0;
+  sg.globalCompositeOperation = 'source-over'; sg.globalAlpha = 1; sg.clearRect(0, 24, W, 124);
+  sg.font = NUM_FONT; sg.fillStyle = '#fff6ee'; sg.textAlign = 'center'; sg.textBaseline = 'middle';
+  ctx.save(); ctx.font = NUM_FONT; ctx.fillStyle = '#fff6ee'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  keys.forEach((key, i) => {
+    const cx = x + widths[i]/2 - 2, old = A[key], next = B[key]; x += widths[i];
+    const k = old === next ? 1 : clamp((now - roll.at - roll.step*turn++)/roll.ms);
+    if (k === 1) { if (next !== undefined) { ctx.filter = 'url(#rm)'; ctx.fillText(next, cx, 92); ctx.filter = 'none'; } return; }
+    const y = bounce(k), blur = Math.abs(bounce(k + .04) - bounce(k - .04))*roll.dist*2.2, copies = blur < 1 ? 1 : Math.max(14, Math.ceil(blur));   // about a pixel apart, so no stripes show
+    for (const [c, at] of [[next, y - 1], [old, y]]) if (c !== undefined) {
+      sg.globalAlpha = (copies === 1 ? 1 : 2.2/copies)*clamp(1 - Math.abs(at));
+      for (let j = 0; j < copies; j++) sg.fillText(c, cx, 92 + at*roll.dist + (copies === 1 ? 0 : blur*(j/(copies - 1) - .5)));
+    }
+  });
+  sg.globalCompositeOperation = 'destination-in'; sg.globalAlpha = 1; sg.fillStyle = edges; sg.fillRect(0, 24, W, 124);
+  ctx.drawImage(strip, 0, 24, W, 124);
+  ctx.restore();
+}
+/* a short left-right shake, to catch the eye when a message that matters appears */
+function shake(now) {
+  const k = (now - view.shakeAt)/420, path = [0, -1, 1, -.7, .7, -.4, .2, 0];
+  if (calm || !(k >= 0 && k < 1)) return 0;
+  const at = easeOut(k)*(path.length - 1), i = Math.floor(at);
+  return lerp(path[i], path[i + 1], at - i)*12;
+}
+
+/* The orbiting photos. Each leaves a streak as long as the path it covered in the last moment, so the length follows its real speed. */
+const orbit = { t: 0, p: 0, at: 0, spin: 0, gear: 1, vt: 0, vp: 0 };
+function place(i, t, q, cx, cy) {
+  const suck = state === 'idle' ? 0 : clamp(q*1.9 - rnd(i+7)*.9);
+  const home = 190 + rnd(i)*260, d = lerp(home, 45, suck*suck);
+  const a = rnd(i+1)*TAU + t*(.05 + 14/home*.6) + suck*suck*7;
+  const x = cx + Math.cos(a)*d*1.35, y = cy + Math.sin(a)*d*.62 - Math.cos(a)*d*.16;
+  const s = (30 + rnd(i+2)*34)*(1 - suck*.7), rot = suck ? Math.atan2(cy - y, cx - x) : Math.sin(t*.5 + i)*.4;
+  const near = ((x - 485)/215)**2 + ((y - 105)/75)**2;   // thin out in front of the numbers so they stay readable
+  return { x, y, s, rot, suck, a: suck > .93 ? 0 : clamp(near*near, .12) };
+}
+function photos(t) {
+  const now = performance.now(), dt = clamp((now - orbit.at)/1000, .001, .1), ease = 1 - Math.exp(-dt*6);
+  // a real run creeps along for minutes, so the photos circle faster while it works
+  orbit.gear += ((state === 'working' ? 6 : 1) - orbit.gear)*(1 - Math.exp(-dt*1.5));
+  const step = (t - orbit.t)*orbit.gear;
+  orbit.spin += step;
+  orbit.vt += (clamp(step/dt, 0, 6) - orbit.vt)*ease;
+  orbit.vp += ((state === 'idle' ? 0 : clamp((p - orbit.p)/dt, 0, .3)) - orbit.vp)*ease;
+  Object.assign(orbit, { t, p, at: now });
+  const cx = 450 + (sx - 450)*.05, cy = 275 + (sy - 300)*.05;
+  for (let i = 0; i < 40; i++) {
+    const c = place(i, orbit.spin, p, cx, cy);
+    const past = k => place(i, orbit.spin - orbit.vt*k, p - orbit.vp*k, cx, cy);
+    const span = calm ? 0 : .4*(1 - c.suck*.75), end = past(span), len = Math.hypot(c.x - end.x, c.y - end.y);
+    const n = len < 2 || c.s < 3 ? 0 : Math.min(40, Math.ceil(len/2));
+    for (let j = n; j > 0; j--) {   // the streak: just the picture, fainter the further back
+      const g = past(span*j/n), pic = PHOTOS[i % PHOTOS.length], k = pic.width/96, w = g.s, h = g.s*.76;
+      if (g.a <= 0 || g.s < 7) continue;
+      ctx.save(); ctx.globalAlpha = g.a*(1 - j/n)*Math.min(.45, 2.6/n); ctx.translate(g.x, g.y); ctx.rotate(g.rot); ctx.scale(1 + g.suck*.9, 1 - g.suck*.3);
+      ctx.drawImage(pic, 5*k, 5*k, 86*k, 58*k, -w/2 + 3, -h/2 + 3, w - 6, h - 6); ctx.restore();
+    }
+    glass(i, c.x, c.y, c.s, c.rot, c.a, 1 + c.suck*.9, 1 - c.suck*.3);
+  }
+}
+
 D.hole = { name: 'Event Horizon', ac: '#ff8a4d', dur: 5200,
   frag: `
 float pn(vec2 q,float per){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);float y0=mod(i.y,per),y1=mod(i.y+1.,per);
@@ -70,22 +155,15 @@ void main(){
 }`,
   draw(t) {
     const cx = 450 + (sx - 450)*.05, cy = 275 + (sy - 300)*.05, lit = state === 'idle' || state === 'working' ? 1 : 0;
-    for (let i = 0; i < 40; i++) {
-      const suck = state === 'idle' ? 0 : clamp(p*1.9 - rnd(i+7)*.9);
-      const home = 190 + rnd(i)*260, d = lerp(home, 45, suck*suck);
-      const a = rnd(i+1)*TAU + t*(.05 + 14/home*.6) + suck*suck*7;
-      const x = cx + Math.cos(a)*d*1.35, y = cy + Math.sin(a)*d*.62 - Math.cos(a)*d*.16;
-      const dir = Math.atan2(cy - y, cx - x), s = (30 + rnd(i+2)*34)*(1 - suck*.7);
-      const near = ((x - 485)/215)**2 + ((y - 105)/75)**2;   // thin out in front of the numbers so they stay readable
-      glass(i, x, y, s, suck ? dir : Math.sin(t*.5 + i)*.4, suck > .93 ? 0 : clamp(near*near, .12), 1 + suck*.9, 1 - suck*.3);
-    }
+    photos(t);
     ttext(NAME, 30, 38, 24, '#f6efe8e6', 'disp', 'left', 8);
-    ttext(gb(), 450, 92, 92, '#fff6ee', 'disp', 'center', 4);
+    const now = performance.now();
+    bigNumber(now);
     if (view.was && state !== 'idle') {   // the original size, faint, beside the falling number
-      ctx.font = `300 92px ${F_DISP}`; ctx.letterSpacing = '4px'; const x = 450 + ctx.measureText(gb()).width / 2 + 20; ctx.letterSpacing = '0px';
+      const x = 450 + roll.width / 2 + 20;
       ttext('was', x, 82, 12, '#f6efe866', 'cap', 'left', 3); ttext(view.was, x, 102, 17, '#f6efe877', 'ui', 'left', 1);
     }
-    ttext(view.unit + (state === 'done' ? '  ·  ' + view.tag : '  ·  OF PHOTOS'), 450, 146, 13, '#f6efe8bb', 'cap', 'center', 5);
-    if (state === 'idle') { ttext('Click the black hole', 450, 494, 24, '#fff6eeff', 'ui', 'center', 2.5); ttext(view.idleSub, 450, 522, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
+    ttext((now - roll.at < roll.ms/2 ? roll.oldUnit : roll.unit) + (state === 'done' ? '  ·  ' + view.tag : '  ·  OF PHOTOS'), 450, 146, 13, '#f6efe8bb', 'cap', 'center', 5);
+    if (state === 'idle') { ttext('Click the black hole', 450, 494, 24, '#fff6eeff', 'ui', 'center', 2.5); ttext(view.idleSub, 450 + shake(now), 522, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
     else if (state === 'working') { ttext(view.workHint, 450, 494, 20, '#fff6eecc', 'ui', 'center', 2); ttext(view.workSub, 450, 520, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
   } };

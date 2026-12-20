@@ -3,7 +3,6 @@ pub mod adapters;
 pub mod backup;
 pub mod cancel;
 pub mod compressor;
-pub mod estimate;
 pub mod index;
 pub mod links;
 pub mod metadata;

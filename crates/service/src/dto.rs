@@ -28,7 +28,7 @@ pub fn display_str(s: &str) -> String {
 
 /// Where the service is in its single-run state machine.
 ///
-/// `Idle → Scanning/Estimating → BackingUp → Running ⇄ Paused → Finished →
+/// `Idle → Scanning → BackingUp → Running ⇄ Paused → Finished →
 /// Undoing`. Only one operation runs at a time; a command that does not fit
 /// the phase returns the `busy` error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +36,6 @@ pub fn display_str(s: &str) -> String {
 pub enum Phase {
     Idle,
     Scanning,
-    Estimating,
     BackingUp,
     Running,
     Paused,
@@ -54,7 +53,6 @@ impl Phase {
         match self {
             Phase::Idle | Phase::Finished => "nothing is running",
             Phase::Scanning => "a folder is being scanned",
-            Phase::Estimating => "an estimate is running",
             Phase::BackingUp => "the backup is being written",
             Phase::Running => "a compression run is in progress",
             Phase::Paused => "a compression run is paused",
@@ -128,63 +126,6 @@ pub struct ScanReport {
     pub sidecars: u64,
     /// RAW files (untouched unless `include_raw`).
     pub raw: u64,
-}
-
-// ------------------------------------------------------------------ techniques / estimate
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TechniqueInfo {
-    pub id: String,
-    pub label: String,
-    pub kinds: Vec<String>,
-    pub why: String,
-    pub why_not: String,
-    pub risk: String,
-    pub typical_savings: String,
-    pub lossy: bool,
-}
-
-impl From<squeeze_core::compressor::TechniqueInfo> for TechniqueInfo {
-    fn from(t: squeeze_core::compressor::TechniqueInfo) -> TechniqueInfo {
-        TechniqueInfo {
-            id: t.id.into(),
-            label: t.label.into(),
-            kinds: t.kinds.into_iter().map(String::from).collect(),
-            why: t.why.into(),
-            why_not: t.why_not.into(),
-            risk: t.risk.into(),
-            typical_savings: t.typical_savings.into(),
-            lossy: t.lossy,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ExtRange {
-    pub ext: String,
-    pub low: u64,
-    pub high: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ExtPercent {
-    pub ext: String,
-    pub percent: f32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Estimate {
-    /// Conservative bytes saved.
-    pub low: u64,
-    /// Optimistic bytes saved.
-    pub high: u64,
-    pub by_ext: Vec<ExtRange>,
-    pub notes: Vec<String>,
-    /// Share of each extension's samples the quality check rejected.
-    pub quality_skipped: Vec<ExtPercent>,
-    /// Files the run would process and their total size.
-    pub eligible_files: u64,
-    pub eligible_bytes: u64,
 }
 
 // ------------------------------------------------------------------ run
@@ -394,7 +335,7 @@ pub struct StateInfo {
     pub undo_warning: String,
 }
 
-/// Payload of `estimate_progress` (samples) and `undo_progress` (bytes).
+/// Payload of `undo_progress` (bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Count {
     pub done: u64,

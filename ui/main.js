@@ -26,6 +26,7 @@ const msg = t => { view.idleSub = t || (S.backup ? 'Looks exactly the same after
 const errText = e => ({
   busy: 'quasar is busy for a moment. Try again.',
   bad_folder: "That folder can't be opened. Pick another one.",
+  not_on_pc: 'Copy these to your PC first.',
   backup_failed: /space/i.test(e.message) ? 'Not enough free space for the safety copy. Nothing was changed.' : "Couldn't make the safety copy, so nothing was changed.",
   no_backup: "Couldn't make the safety copy, so nothing was changed.",
   undo_unavailable: "The safety copy isn't there any more, so nothing was restored.",
@@ -156,7 +157,7 @@ async function pick(kind) {
   try {
     if (kind === 'folder') { const p = await API.pickFolder(); if (p) { await API.select([]); await chooseFolder(p); } return; }
     const files = await API.pickFiles(); if (files.length) await choosePaths(files);
-  } catch (e) { msg(errText(e)); }
+  } catch (e) { msg(errText(e)); if (e.code === 'not_on_pc') view.shakeAt = performance.now(); }
 }
 document.addEventListener('click', e => { if (!e.target.closest('#pickmenu, [data-pick]')) pickMenu(false); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') pickMenu(false); });

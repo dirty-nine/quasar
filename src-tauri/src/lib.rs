@@ -20,15 +20,16 @@ compile_error!(
     "release builds must embed the UI: use `cargo tauri build`, or `cargo build --release --features custom-protocol`"
 );
 
+mod picker;
+
 use squeeze_service::{
-    display_path, BackupChoice, Comparison, Estimate, ResumeInfo, RestoreReport, RunStarted, ScanReport, UndoInfo, Service, ServiceConfig,
-    ServiceError, StateInfo, TechniqueInfo,
+    display_path, BackupChoice, Comparison, ResumeInfo, RestoreReport, RunStarted, ScanReport, UndoInfo, Service, ServiceConfig,
+    ServiceError, StateInfo,
 };
 use squeeze_core::Settings;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
-use tauri_plugin_dialog::DialogExt;
 
 /// Every command the UI can `invoke`.
 pub const COMMANDS: &[&str] = &[
@@ -39,12 +40,6 @@ pub const COMMANDS: &[&str] = &[
     "scan_folder",
     "get_settings",
     "save_settings",
-    "list_presets",
-    "save_preset",
-    "load_preset",
-    "delete_preset",
-    "list_techniques",
-    "run_estimate",
     "start_run",
     "pause_run",
     "resume_run",
@@ -80,34 +75,21 @@ fn svc(s: &State<'_, Service>) -> Service {
 /// Native folder picker. `None` when the user cancels.
 #[tauri::command(rename_all = "snake_case")]
 async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> CmdResult<Option<String>> {
-    blocking(move || {
-        Ok(app
-            .dialog()
-            .file()
-            .set_title("Choose a folder to compress")
-            .blocking_pick_folder()
-            .and_then(|p| p.into_path().ok())
-            .map(|p| display_path(&p)))
-    })
-    .await
+    Ok(pick(app, true).await?.pop())
 }
 
 /// Native file picker for one or many photos and videos. Empty on cancel.
 #[tauri::command(rename_all = "snake_case")]
 async fn pick_files<R: Runtime>(app: AppHandle<R>) -> CmdResult<Vec<String>> {
-    blocking(move || {
-        Ok(app
-            .dialog()
-            .file()
-            .set_title("Choose photos and videos to compress")
-            .add_filter("Photos and videos", &["jpg", "jpeg", "png", "webp", "heic", "heif", "tif", "tiff", "bmp", "mp4", "mov", "m4v", "mkv", "avi", "webm"])
-            .add_filter("All files", &["*"])
-            .blocking_pick_files()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|p| p.into_path().ok())
-            .map(|p| display_path(&p))
-            .collect())
+    pick(app, false).await
+}
+
+async fn pick<R: Runtime>(app: AppHandle<R>, folder: bool) -> CmdResult<Vec<String>> {
+    let owner = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
+    blocking(move || match picker::pick(owner, folder) {
+        Ok(picker::Picked::Paths(p)) => Ok(p.iter().map(|p| display_path(std::path::Path::new(p))).collect()),
+        Ok(picker::Picked::NotOnThisPc) => Err(ServiceError::new(squeeze_service::error::NOT_ON_PC, "Copy these to your PC first.")),
+        Err(e) => Err(ServiceError::new(squeeze_service::error::INTERNAL, format!("could not open the picker: {e}"))),
     })
     .await
 }
@@ -138,40 +120,6 @@ async fn get_settings(service: State<'_, Service>) -> CmdResult<Settings> {
 async fn save_settings(service: State<'_, Service>, settings: Settings) -> CmdResult<()> {
     let s = svc(&service);
     blocking(move || s.save_settings(&settings)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn list_presets(service: State<'_, Service>) -> CmdResult<Vec<String>> {
-    Ok(service.list_presets())
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn save_preset(service: State<'_, Service>, name: String, settings: Settings) -> CmdResult<()> {
-    let s = svc(&service);
-    blocking(move || s.save_preset(&name, &settings)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn load_preset(service: State<'_, Service>, name: String) -> CmdResult<Settings> {
-    let s = svc(&service);
-    blocking(move || s.load_preset(&name)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn delete_preset(service: State<'_, Service>, name: String) -> CmdResult<()> {
-    let s = svc(&service);
-    blocking(move || s.delete_preset(&name)).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn list_techniques(service: State<'_, Service>) -> CmdResult<Vec<TechniqueInfo>> {
-    Ok(service.list_techniques())
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn run_estimate(service: State<'_, Service>, path: String, settings: Settings) -> CmdResult<Estimate> {
-    let s = svc(&service);
-    blocking(move || s.run_estimate(&path, &settings)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -286,12 +234,6 @@ pub fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + 
         scan_folder,
         get_settings,
         save_settings,
-        list_presets,
-        save_preset,
-        load_preset,
-        delete_preset,
-        list_techniques,
-        run_estimate,
         start_run,
         pause_run,
         resume_run,
@@ -334,7 +276,6 @@ fn config_for<R: Runtime>(app: &AppHandle<R>) -> Result<ServiceConfig, Box<dyn s
 /// Starts the desktop app.
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let cfg = config_for(app.handle())?;
             let service = service_for(app.handle(), cfg);
@@ -513,10 +454,10 @@ mod tests {
 
     #[test]
     fn command_and_event_lists_are_stable() {
-        assert_eq!(COMMANDS.len(), 27);
+        assert_eq!(COMMANDS.len(), 21);
         assert_eq!(
             EVENTS,
-            &["estimate_progress", "backup_progress", "progress", "file_done", "run_state", "run_finished", "undo_progress"]
+            &["backup_progress", "progress", "file_done", "run_state", "run_finished", "undo_progress"]
         );
     }
 

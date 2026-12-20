@@ -14,7 +14,7 @@
 //!   with canonical paths; `Job::start` verifies the zip against that list
 //!   (`backup::verify_backup`, exact) before it touches anything, and refuses
 //!   to start otherwise.
-//! * One operation at a time: scan, estimate, backup, run and undo exclude
+//! * One operation at a time: scan, backup, run and undo exclude
 //!   each other; a command that does not fit the phase returns `busy`.
 //!   Undo is never possible while anything runs, and only for a finished run
 //!   that had a verified backup.
@@ -36,9 +36,7 @@ use events::{Emitter, Msg};
 use journal::JournalView;
 use sha2::{Digest, Sha256};
 use squeeze_core::backup::{self, BackupHooks, BackupInfo};
-use squeeze_core::cancel::{self, CancelToken};
 use squeeze_core::compressor::Registry;
-use squeeze_core::estimate;
 use squeeze_core::presets;
 use squeeze_core::scan;
 use squeeze_core::scheduler::{self, BackupState, Job, JobControl, StopReason, Summary};
@@ -72,8 +70,6 @@ pub struct ServiceConfig {
     pub workers: usize,
     /// Minimum spacing of coalesced progress events (default 100 ms).
     pub progress_interval: Duration,
-    /// Images sampled by an estimate.
-    pub estimate_samples: usize,
     /// Replaces the free-space query of the backup (tests); `None` = real.
     pub free_space: Option<fn(&Path) -> std::io::Result<u64>>,
     /// Fault injection for tests (feature `test-hooks`, off in the app).
@@ -113,7 +109,6 @@ impl ServiceConfig {
             sidecar_dir,
             workers: 0,
             progress_interval: Duration::from_millis(100),
-            estimate_samples: 30,
             free_space: None,
             #[cfg(feature = "test-hooks")]
             hooks: TestHooks::default(),
@@ -135,7 +130,6 @@ enum Active {
     None,
     /// Scanning or writing the backup of a run.
     Flag(Arc<AtomicBool>),
-    Estimate(CancelToken),
     Job(JobControl, Arc<AtomicBool>),
 }
 
@@ -264,7 +258,7 @@ fn canonical_folder(path: &str) -> ServiceResult<PathBuf> {
     Ok(canon)
 }
 
-/// Files a run (and an estimate) would process, mirroring the pipeline's
+/// Files a run would process, mirroring the pipeline's
 /// kind gate and the registry's routing.
 fn eligible(entries: Vec<FileEntry>, reg: &Registry, s: &Settings) -> Vec<FileEntry> {
     entries
@@ -393,16 +387,6 @@ fn internal_error_summary(folder: &Path, journal: &Path, backup: &BackupState, r
         backup_zip: backup.zip().map(display_path),
         undo_available: matches!(backup, BackupState::Verified(_)),
         resumed,
-    }
-}
-
-fn map_preset_err(e: squeeze_core::Error) -> ServiceError {
-    match e {
-        squeeze_core::Error::Io(io) if io.kind() == std::io::ErrorKind::InvalidInput => {
-            ServiceError::new(code::BAD_PRESET, io.to_string())
-        }
-        squeeze_core::Error::Io(io) => ServiceError::new(code::IO, io.to_string()),
-        other => ServiceError::new(code::INTERNAL, other.to_string()),
     }
 }
 
@@ -547,10 +531,6 @@ impl Service {
         }
     }
 
-    pub fn list_techniques(&self) -> Vec<TechniqueInfo> {
-        self.0.reg.all_techniques().into_iter().map(TechniqueInfo::from).collect()
-    }
-
     pub fn get_settings(&self) -> Settings {
         presets::load_last(&self.0.cfg.config_dir)
     }
@@ -558,23 +538,7 @@ impl Service {
     pub fn save_settings(&self, s: &Settings) -> ServiceResult<()> {
         fs::create_dir_all(&self.0.cfg.config_dir)
             .map_err(|e| io_err(code::IO, "Cannot create", &self.0.cfg.config_dir, e))?;
-        presets::save_last(&self.0.cfg.config_dir, s).map_err(map_preset_err)
-    }
-
-    pub fn list_presets(&self) -> Vec<String> {
-        presets::list_presets(&self.0.cfg.config_dir)
-    }
-
-    pub fn save_preset(&self, name: &str, s: &Settings) -> ServiceResult<()> {
-        presets::save_preset(&self.0.cfg.config_dir, name, s).map_err(map_preset_err)
-    }
-
-    pub fn load_preset(&self, name: &str) -> ServiceResult<Settings> {
-        presets::load_preset(&self.0.cfg.config_dir, name).map_err(map_preset_err)
-    }
-
-    pub fn delete_preset(&self, name: &str) -> ServiceResult<()> {
-        presets::delete_preset(&self.0.cfg.config_dir, name).map_err(map_preset_err)
+        presets::save_last(&self.0.cfg.config_dir, s).map_err(|e| ServiceError::new(code::IO, e.to_string()))
     }
 
     // ------------------------------------------------------------- scan
@@ -699,44 +663,6 @@ impl Service {
                 live_photo_pairs: groups.values().filter(|(i, v)| *i && *v).count() as u64,
                 sidecars: count(FileKind::Sidecar),
                 raw: count(FileKind::Raw),
-            })
-        })
-    }
-
-    // ------------------------------------------------------------- estimate
-
-    /// Sample-based estimate; cancellable with [`Service::cancel_run`];
-    /// emits `estimate_progress`.
-    pub fn run_estimate(&self, path: &str, s: &Settings) -> ServiceResult<Estimate> {
-        let token = CancelToken::new();
-        self.op("estimate", Phase::Estimating, Active::Estimate(token.clone()), || {
-            self.em().send(Msg::Reset { base: Progress { done: 0, total: 0, saved_bytes: 0 } });
-            let canon = canonical_folder(path)?;
-            lock(&self.0.state).folder = Some(canon.clone());
-            let mut entries = scan::scan(&canon, self.deep(&canon, s.recursive)).map_err(|e| io_err(code::BAD_FOLDER, "Cannot scan", &canon, e))?;
-            self.narrow(&canon, &mut entries);
-            let files = eligible(entries, &self.0.reg, s);
-            let tx = self.em().sender();
-            let progress = move |done: u64, total: u64| {
-                let _ = tx.send(Msg::Estimate(Count { done, total }));
-            };
-            let seed = u64::from_le_bytes(Sha256::digest(folder_key(&canon)).as_slice()[..8].try_into().unwrap());
-            let r = cancel::with_token(&token, || {
-                estimate::estimate_in(&files, &self.0.reg, s, self.0.cfg.estimate_samples, seed, None, None, &progress)
-            });
-            if token.is_cancelled() {
-                return Err(ServiceError::new(code::CANCELLED, "Estimate cancelled."));
-            }
-            let e = r.map_err(|e| ServiceError::from_core(code::IO, e))?;
-            self.em().sync();
-            Ok(Estimate {
-                low: e.low,
-                high: e.high,
-                by_ext: e.by_ext.into_iter().map(|(ext, low, high)| ExtRange { ext, low, high }).collect(),
-                notes: e.notes,
-                quality_skipped: e.quality_skipped.into_iter().map(|(ext, percent)| ExtPercent { ext, percent }).collect(),
-                eligible_files: files.len() as u64,
-                eligible_bytes: files.iter().map(|f| f.size).sum(),
             })
         })
     }
@@ -1040,14 +966,13 @@ impl Service {
         }
     }
 
-    /// Cancels whatever is running: an estimate, the scan or backup of a
+    /// Cancels whatever is running: the scan or backup of a
     /// run (nothing changed; the partial zip is removed), or the run itself
     /// (files in flight are left untouched; `run_finished` follows).
     pub fn cancel_run(&self) -> ServiceResult<()> {
         let st = lock(&self.0.state);
         match &st.active {
             Active::Flag(f) => f.store(true, Ordering::SeqCst),
-            Active::Estimate(t) => t.cancel(),
             Active::Job(c, f) => {
                 f.store(true, Ordering::SeqCst);
                 c.cancel()
@@ -1465,7 +1390,7 @@ mod tests {
                 "journal",
                 "not_resumable",
                 "resumable_exists",
-                "bad_preset",
+                "not_on_pc",
                 "io",
                 "internal",
             ]

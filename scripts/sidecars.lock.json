@@ -22,21 +22,23 @@
         "ffprobe": "ffprobe.exe"
       },
       "version": "7.1.1",
-      "url": "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-full_build.zip",
-      "archive": "zip",
-      "sha256": "d760e1b3574402ed18b4865851f87d87e73965a982e6453212df8621fed1c508",
-      "status": "VERIFIED-DOWNLOAD (SHA-256 computed from the GitHub release asset on 2026-12-17)",
-      "verification": "downloaded",
-      "verified_on": "2026-12-17",
-      "verified_how": "Downloaded 177650503 bytes from 'url' (GitHub release of GyanD/codexffmpeg, gyan.dev's official mirror) and hashed them here; archive contains ffmpeg-7.1.1-full_build/bin/ffmpeg.exe, bin/ffprobe.exe and LICENSE. gyan.dev's own .sha256 could not be fetched (host refused by the sandbox), so it was not cross-checked.",
-      "checksum_source": "gyan.dev publishes a .sha256 next to each package on https://www.gyan.dev/ffmpeg/builds/ (same file as the GyanD/codexffmpeg GitHub release)",
-      "runtime": [],
-      "license": "GPL-3.0-or-later (gyan.dev 'full' build is configured with --enable-gpl --enable-version3: libx264, libx265 and others are GPL). An LGPL-only build would lose libx264/libx265, which Squeeze needs to keep H.264/HEVC files in their codec.",
-      "license_files": [
-        "LICENSE"
+      "url": null,
+      "archive": "local",
+      "sha256": null,
+      "status": "LOCAL-BUILD — small FFmpeg built from the official source by scripts/build-ffmpeg.sh",
+      "verification": "local-build",
+      "verified_on": null,
+      "verified_how": "The script checks the SHA-256 of the ffmpeg.org source archive; fetch-sidecars.ps1 records the SHA-256 of every file it copies from -LocalToolDir in src-tauri/binaries/sidecars.manifest.json.",
+      "runtime": [
+        "*.dll"
       ],
-      "source_offer": "https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz plus the build configuration printed by `ffmpeg -version`; GPL requires offering the corresponding source of every library in the build.",
-      "needs": "libx264, libx265, libvpx-vp9, libaom-av1 or libsvtav1, and the NVENC/QSV/AMF hardware encoders (all in the 'full' build)."
+      "license": "GPL-3.0-or-later (--enable-gpl --enable-version3: libx264 and libx265 are GPL).",
+      "license_files": [
+        "COPYING.GPLv3"
+      ],
+      "source_offer": "https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz with scripts/build-ffmpeg.sh and scripts/ffmpeg-svtav1.sed; libraries are MSYS2 UCRT64 packages (https://packages.msys2.org).",
+      "needs": "libx264, libx265, libvpx-vp9, libaom-av1, libsvtav1, and the NVENC/QSV/AMF hardware encoders.",
+      "build": "MSYS2 UCRT64: `bash scripts/build-ffmpeg.sh`, then copy everything in /tmp/quasar-ff/stage into the -LocalToolDir folder."
     },
     {
       "id": "exiftool",

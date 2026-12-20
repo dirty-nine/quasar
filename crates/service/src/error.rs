@@ -30,9 +30,8 @@ pub const NOT_RESUMABLE: &str = "not_resumable";
 /// A fresh run was asked for while the folder has an interrupted run that
 /// can be resumed; pass `discard_resumable: true` to start over.
 pub const RESUMABLE_EXISTS: &str = "resumable_exists";
-/// A preset name is invalid, built in (cannot be deleted/overwritten) or
-/// unknown.
-pub const BAD_PRESET: &str = "bad_preset";
+/// Something chosen has no path on this PC (it is on a phone).
+pub const NOT_ON_PC: &str = "not_on_pc";
 /// A file-system error.
 pub const IO: &str = "io";
 /// A bug or an unexpected failure (a sidecar tool, the index, ...).
@@ -51,7 +50,7 @@ pub const ERROR_CODES: &[&str] = &[
     JOURNAL,
     NOT_RESUMABLE,
     RESUMABLE_EXISTS,
-    BAD_PRESET,
+    NOT_ON_PC,
     IO,
     INTERNAL,
 ];

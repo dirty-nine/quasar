@@ -9,8 +9,7 @@ the packages do not contain must be added by hand (column "Text from").
 
 Exact versions, download URLs and SHA256 hashes are in
 `scripts/sidecars.lock.json`. Each entry records how it was verified
-(`verification`, `verified_on`, `verified_how`). As of 2026-12-17, ffmpeg,
-exiftool, libjpeg-turbo, oxipng and libwebp are pinned to hashes computed from
+(`verification`, `verified_on`, `verified_how`). As of 2026-12-17, exiftool, libjpeg-turbo, oxipng and libwebp are pinned to hashes computed from
 downloads of the exact URLs (exiftool's also matches the publisher's
 `checksums-13.69.txt`; no PGP/Authenticode signature was checked).
 **pngquant and gifsicle are UNVERIFIED**: their hosts could not be reached from
@@ -21,7 +20,7 @@ and compares hashes.
 
 | Tool(s) | Package / version (lock) | Licence | Text from |
 |---|---|---|---|
-| ffmpeg, ffprobe | FFmpeg 7.1.1, gyan.dev "full" build | **GPL-3.0-or-later** (built with `--enable-gpl --enable-version3`) | `LICENSE` in the zip; GPL-3.0 text from https://www.gnu.org/licenses/gpl-3.0.txt |
+| ffmpeg, ffprobe | FFmpeg 7.1.1, built by `scripts/build-ffmpeg.sh` | **GPL-3.0-or-later** (built with `--enable-gpl --enable-version3`) | `COPYING.GPLv3` from the source; GPL-3.0 text from https://www.gnu.org/licenses/gpl-3.0.txt |
 | exiftool | ExifTool 13.69 (Windows 64-bit zip) | Artistic-1.0-Perl or GPL-1.0-or-later (same as Perl), incl. the bundled Perl runtime in `exiftool_files/` | `exiftool_files/LICENSE` and `Licenses_Strawberry_Perl.zip` in the zip; https://exiftool.org/#license |
 | cjpeg, djpeg, jpegtran | libjpeg-turbo 3.1.0 (stand-in for mozjpeg, see below) | IJG License, BSD-3-Clause, Zlib | `LICENSE.md`, `README.ijg` in the package |
 | oxipng | oxipng 9.1.5 | MIT | `LICENSE.txt` in the zip |
@@ -45,11 +44,11 @@ release; this file does not reproduce them.
   derivative work, but whoever distributes the installer distributes GPL
   binaries and must (1) ship the licence texts and (2) offer the corresponding
   source code (e.g. a written offer, or links to the exact source releases and
-  build scripts: FFmpeg + gyan.dev build config, pngquant, gifsicle, x265,
+  build scripts: FFmpeg 7.1.1 + `scripts/build-ffmpeg.sh`, pngquant, gifsicle, x265,
   libheif). Keep the source archives for every version you ship.
 - **FFmpeg GPL vs LGPL.** An LGPL-only FFmpeg build has no libx264/libx265, and
   Squeeze needs them to keep H.264/HEVC videos in their codec. Hence the GPL
-  "full" build.
+  build.
 - **HEVC/H.265 patents (x265, HEVC hardware encoders, HEIC).** HEVC is covered
   by patent pools (Access Advance, Via LA) in some countries. The x265 and
   libheif licences do not grant patent rights. Distributing an HEVC encoder may
@@ -72,7 +71,8 @@ release; this file does not reproduce them.
 
 ## What the quasar installer actually contains (2026-12-17)
 
-- **Downloaded and SHA-256-verified against `scripts/sidecars.lock.json`:** FFmpeg + ffprobe 7.1.1 (gyan.dev full build), ExifTool 13.69, libjpeg-turbo 3.1.0 (`cjpeg`, `djpeg`, `jpegtran`), oxipng 9.1.5, libwebp 1.6.0 (`cwebp`).
+- **Downloaded and SHA-256-verified against `scripts/sidecars.lock.json`:** ExifTool 13.69, libjpeg-turbo 3.1.0 (`cjpeg`, `djpeg`, `jpegtran`), oxipng 9.1.5, libwebp 1.6.0 (`cwebp`).
+- **Built from source:** FFmpeg + ffprobe 7.1.1 (https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz) with `scripts/build-ffmpeg.sh`, against the MSYS2 UCRT64 packages of x264, x265, dav1d, SVT-AV1, libaom, libvpx, libvpl, zlib and liblzma.
 - **Built from MSYS2 UCRT64 packages** (signed by the MSYS2 pacman repository): libheif 1.23.7 (`heif-enc`, `heif-dec`) with its codec DLLs (x265, libde265, libaom, dav1d, ...), and libtiff 4.7.2 (`tiffcp`), copied together with every DLL `ntldd -R` lists. SHA-256 of each copied file is in `src-tauri/binaries/sidecars.manifest.json` at build time. Source for the exact versions: https://packages.msys2.org (packages `mingw-w64-ucrt-x86_64-libheif`, `-libtiff`) and the upstream projects.
 - **Not bundled:** pngquant and gifsicle, because their only Windows downloads cannot be verified against a publisher checksum. Without them, lossy PNG falls back to lossless oxipng, and GIF files are left as they are (counted as "left as they were").
 - Licence texts for all of the above are installed under `licenses/` next to the app. GPL components (FFmpeg build, x265) are run only as separate programs; their source is available from the links above and from the FFmpeg and x265 project sites.

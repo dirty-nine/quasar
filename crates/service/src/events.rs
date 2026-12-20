@@ -4,7 +4,7 @@
 //! Every event goes through one channel to one thread, so the order the
 //! service decides on (under its state lock) is the order the UI sees.
 //!
-//! * `progress`, `backup_progress`, `estimate_progress` and
+//! * `progress`, `backup_progress` and
 //!   `undo_progress` are coalesced: at most one of each per interval
 //!   (default 100 ms, i.e. ≤ 10/s), always the maximum seen so far, so
 //!   `done` never decreases even though worker threads report out of order.
@@ -24,7 +24,6 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const EV_ESTIMATE_PROGRESS: &str = "estimate_progress";
 pub const EV_BACKUP_PROGRESS: &str = "backup_progress";
 pub const EV_PROGRESS: &str = "progress";
 pub const EV_FILE_DONE: &str = "file_done";
@@ -34,7 +33,6 @@ pub const EV_UNDO_PROGRESS: &str = "undo_progress";
 
 /// Every event name the UI can listen to.
 pub const EVENT_NAMES: &[&str] = &[
-    EV_ESTIMATE_PROGRESS,
     EV_BACKUP_PROGRESS,
     EV_PROGRESS,
     EV_FILE_DONE,
@@ -48,7 +46,6 @@ pub const EVENT_NAMES: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum ServiceEvent {
-    EstimateProgress(Count),
     BackupProgress(BackupProgress),
     Progress(Progress),
     FileDone(FileResult),
@@ -60,7 +57,6 @@ pub enum ServiceEvent {
 impl ServiceEvent {
     pub fn name(&self) -> &'static str {
         match self {
-            ServiceEvent::EstimateProgress(_) => EV_ESTIMATE_PROGRESS,
             ServiceEvent::BackupProgress(_) => EV_BACKUP_PROGRESS,
             ServiceEvent::Progress(_) => EV_PROGRESS,
             ServiceEvent::FileDone(_) => EV_FILE_DONE,
@@ -79,7 +75,6 @@ pub(crate) enum Msg {
     Emit(Box<ServiceEvent>, bool),
     /// Coalesced kinds (job progress arrives as `Job(Event::Progress)`).
     Backup(BackupProgress),
-    Estimate(Count),
     Undo(Count),
     /// An event from the scheduler.
     Job(Event),
@@ -122,11 +117,9 @@ struct Pump {
     /// Maximum seen this operation (job-relative for progress).
     max_progress: Option<Progress>,
     max_backup: Option<BackupProgress>,
-    max_estimate: Option<Count>,
     max_undo: Option<Count>,
     progress: Slot<Progress>,
     backup: Slot<BackupProgress>,
-    estimate: Slot<Count>,
     undo: Slot<Count>,
     hold: bool,
     held: Vec<Event>,
@@ -184,14 +177,13 @@ impl Pump {
             };
         }
         fire!(backup, ServiceEvent::BackupProgress);
-        fire!(estimate, ServiceEvent::EstimateProgress);
         fire!(progress, ServiceEvent::Progress);
         fire!(undo, ServiceEvent::UndoProgress);
     }
 
     fn next_deadline(&self) -> Option<Instant> {
         let iv = self.interval;
-        [self.progress.deadline(iv), self.backup.deadline(iv), self.estimate.deadline(iv), self.undo.deadline(iv)]
+        [self.progress.deadline(iv), self.backup.deadline(iv), self.undo.deadline(iv)]
             .into_iter()
             .flatten()
             .min()
@@ -262,15 +254,6 @@ impl Pump {
                     self.backup = slot;
                 }
             }
-            Msg::Estimate(c) => {
-                let m = max_count(self.max_estimate, c);
-                if self.max_estimate != Some(m) {
-                    self.max_estimate = Some(m);
-                    let mut slot = std::mem::take(&mut self.estimate);
-                    Pump::offer(self, &mut slot, m, iv, ServiceEvent::EstimateProgress);
-                    self.estimate = slot;
-                }
-            }
             Msg::Undo(c) => {
                 let m = max_count(self.max_undo, c);
                 if self.max_undo != Some(m) {
@@ -299,11 +282,9 @@ impl Pump {
                 self.base = base;
                 self.max_progress = None;
                 self.max_backup = None;
-                self.max_estimate = None;
                 self.max_undo = None;
                 self.progress = Slot::default();
                 self.backup = Slot::default();
-                self.estimate = Slot::default();
                 self.undo = Slot::default();
                 self.hold = false;
                 self.held.clear();
@@ -354,11 +335,9 @@ impl Emitter {
             base: Progress { done: 0, total: 0, saved_bytes: 0 },
             max_progress: None,
             max_backup: None,
-            max_estimate: None,
             max_undo: None,
             progress: Slot::default(),
             backup: Slot::default(),
-            estimate: Slot::default(),
             undo: Slot::default(),
             hold: false,
             held: Vec::new(),
@@ -490,7 +469,7 @@ mod tests {
     fn event_names_are_stable() {
         assert_eq!(
             EVENT_NAMES,
-            &["estimate_progress", "backup_progress", "progress", "file_done", "run_state", "run_finished", "undo_progress"]
+            &["backup_progress", "progress", "file_done", "run_state", "run_finished", "undo_progress"]
         );
     }
 }
