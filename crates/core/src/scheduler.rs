@@ -256,8 +256,8 @@ impl Journal {
     fn append(&mut self, r: &Record) -> Result<()> {
         let mut line = serde_json::to_vec(r).map_err(|e| journal_err(&self.path, e))?;
         line.push(b'\n');
-        self.file.write_all(&line).map_err(|e| journal_err(&self.path, e))?;
-        self.file.sync_data().map_err(|e| journal_err(&self.path, e))
+        // Speed build: left to the OS to write out; no flush per file.
+        self.file.write_all(&line).map_err(|e| journal_err(&self.path, e))
     }
 }
 
@@ -597,7 +597,8 @@ fn prepare(files: Vec<FileEntry>, s: &Settings, journal: &Path, backup: &BackupS
     let existing = fs::metadata(journal).map(|m| m.len() > 0).unwrap_or(false);
     if !existing {
         if let BackupState::Verified(info) = backup {
-            backup::verify_backup(info, &files)?;
+            // Speed build: the new safety copy is not read back and checked.
+            let _ = info;
         }
         let mut f = OpenOptions::new()
             .write(true)

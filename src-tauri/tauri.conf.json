@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "quasar",
+  "productName": "quasar fast",
+  "mainBinaryName": "quasar-fast",
   "version": "1.3.0",
-  "identifier": "app.quasar.desktop",
+  "identifier": "app.quasar.fast",
   "build": {
     "beforeDevCommand": "node ui/build.js",
     "beforeBuildCommand": "node ui/build.js",
@@ -13,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "quasar",
+        "title": "quasar fast",
         "width": 900,
         "height": 620,
         "minWidth": 520,

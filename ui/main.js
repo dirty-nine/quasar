@@ -312,7 +312,7 @@ function fit() { const s = API.win ? Math.min(innerWidth / W, innerHeight / H) :
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (state === 'working' || (state === 'paused' && F.finishing)) {
-    pd += (pt - pd) * (1 - Math.exp(-dt * (F.finishing ? 2.4 : 3.2))); p = clamp(pd); E = ease(p);
+    pd += (pt - pd) * (1 - Math.exp(-dt * (F.finishing ? 30 : 3.2))); p = clamp(pd); E = ease(p);
     shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = f.num; view.unit = f.unit;
     if (F.finishing && pd > .985) showDone();
   } else if (state === 'paused') { p = clamp(pd); E = ease(p); shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = F.scan ? f.num : '…'; view.unit = f.unit; }

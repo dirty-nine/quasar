@@ -826,7 +826,7 @@ impl Service {
             em.send(Msg::Backup(BackupProgress { stage: BackupStage::Verifying, done_bytes: 0, total_bytes: l.total_bytes }));
         }
         let workers = match self.0.cfg.workers {
-            0 => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).max(1),
+            0 => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2),
             n => n,
         };
         preview::stop_thumbnails();

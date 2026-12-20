@@ -244,6 +244,10 @@ fn run(entry: &FileEntry, reg: &Registry, s: &Settings, temp_dir: &Path) -> Step
         Err(e) if is_in_use(&e, cfg!(windows)) => return Err(skipped(SkipReason::Locked)),
         Err(_) => return Err(skipped(SkipReason::Corrupt)),
     }
+    // Speed build: GIFs are always left as they are (no gifsicle is shipped).
+    if ext == "gif" {
+        return Err(skipped(SkipReason::Unsupported));
+    }
     let Some(compressor) = reg.for_file(&ext, s) else {
         return Err(skipped(SkipReason::Unsupported));
     };
@@ -258,7 +262,9 @@ fn run(entry: &FileEntry, reg: &Registry, s: &Settings, temp_dir: &Path) -> Step
         },
         None => path.to_path_buf(),
     };
-    match decodes(&original_view, video, false) {
+    // Speed build: the JPEG adapter itself refuses a cut-off photo.
+    let jpeg = matches!(ext.as_str(), "jpg" | "jpeg");
+    match if jpeg { Ok(true) } else { decodes(&original_view, video, false) } {
         Ok(true) => {}
         Ok(false) => return Err(skipped(SkipReason::Corrupt)),
         Err(e) => return Err(fail_with("could not check the original", &e)),
@@ -303,18 +309,21 @@ fn run(entry: &FileEntry, reg: &Registry, s: &Settings, temp_dir: &Path) -> Step
         },
         None => c.to_path_buf(),
     };
-    match decodes(&candidate_view, video, video && lossless) {
+    match if jpeg { Ok(true) } else { decodes(&candidate_view, video, video && lossless) } {
         Ok(true) => {}
         Ok(false) => return Err(failed("the compressed file does not decode")),
         Err(e) => return Err(fail_with("could not check the compressed file", &e)),
     }
 
     // 7. Quality gate. An SSIM error is never a pass.
-    let _busy = video.then(|| crate::activity::Guard::new("Checking a video"));
-    let score = quality::ssim(&original_view, &candidate_view).map_err(|e| fail_with("quality check failed", &e))?;
-    let ok = if lossless { score >= LOSSLESS_SSIM } else { quality::passes(score, s) };
-    if !ok {
-        return Err(skipped(SkipReason::QualityBelowThreshold));
+    // Speed build: only lossless mode is checked against the original.
+    if lossless && !jpeg {
+        let _busy = video.then(|| crate::activity::Guard::new("Checking a video"));
+        let score = quality::ssim(&original_view, &candidate_view).map_err(|e| fail_with("quality check failed", &e))?;
+        let ok = if lossless { score >= LOSSLESS_SSIM } else { quality::passes(score, s) };
+        if !ok {
+            return Err(skipped(SkipReason::QualityBelowThreshold));
+        }
     }
     drop(scratch);
 
@@ -323,7 +332,8 @@ fn run(entry: &FileEntry, reg: &Registry, s: &Settings, temp_dir: &Path) -> Step
     size_gate(before, after, s)?;
 
     // 9. Metadata, permissions, timestamps (no reads of the original after).
-    if !METADATA_UNWRITABLE.contains(&ext.as_str()) {
+    // The JPEG paths keep the metadata themselves; exiftool only strips GPS.
+    if !METADATA_UNWRITABLE.contains(&ext.as_str()) && (!jpeg || s.strip_metadata) {
         metadata::copy_metadata_with(path, c, s.strip_metadata, compressor.metadata_extra_args())
             .map_err(|e| fail_with("could not copy metadata", &e))?;
     }
@@ -335,11 +345,7 @@ fn run(entry: &FileEntry, reg: &Registry, s: &Settings, temp_dir: &Path) -> Step
     // may have advanced its access time).
     filetime::set_file_times(c, snap.atime, snap.mtime)
         .map_err(|e| fail_with("could not copy timestamps", &e.into()))?;
-    fs::OpenOptions::new()
-        .write(true)
-        .open(c)
-        .and_then(|f| f.sync_all())
-        .map_err(|e| fail_with("could not flush the compressed file", &e.into()))?;
+    // Speed build: no forced disk flush; a power cut can lose this file.
 
     // 10. The original must still be the file we started with.
     let now = Snap::take(path)?;

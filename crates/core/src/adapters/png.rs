@@ -46,7 +46,7 @@ pub struct PngAdapter;
 
 fn oxipng(input: &Path, out: &Path) -> Result<()> {
     // No --strip: all ancillary chunks (eXIf, iCCP, ...) are kept.
-    let a: Vec<OsString> = vec!["-o".into(), "4".into(), "--out".into(), out.into(), input.into()];
+    let a: Vec<OsString> = vec!["-o".into(), "1".into(), "--out".into(), out.into(), input.into()];
     run_checked(&crate::tool::OXIPNG, &a).map(|_| ())
 }
 

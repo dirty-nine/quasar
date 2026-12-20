@@ -1,3 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/core", "crates/service", "src-tauri"]
+
+# Speed build: slower to compile, faster to run.
+[profile.release]
+lto = "fat"
+codegen-units = 1
