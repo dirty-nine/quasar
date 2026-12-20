@@ -8,6 +8,8 @@ const API = (() => {
   return {
     live: !!tauri,
     pickFolder: () => call('pick_folder'),
+    pickFiles: () => call('pick_files'),
+    select: paths => call('select_files', { paths }),
     defaultFolder: () => call('default_folder'),
     getState: () => call('get_state'),
     scanFolder: (path, recursive) => call('scan_folder', { path, recursive }),

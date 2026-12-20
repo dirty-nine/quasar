@@ -64,6 +64,10 @@
   .pill { display: flex; align-items: center; gap: 9px; padding: 9px 16px 9px 13px; border-radius: 99px; font-size: 15px; font-weight: 300; letter-spacing: .03em; }
   .pill svg { width: 17px; height: 17px; opacity: .9; }
   #dock { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 7px 10px; border-radius: 99px; white-space: nowrap; font-size: 14.5px; }
+  #pickmenu { position: absolute; bottom: 70px; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: 18px; min-width: 200px; font-size: 14.5px; }
+  #pickmenu[hidden] { display: none; }
+  #pickmenu .chip { padding: 9px 14px; justify-content: center; }
+  #pickmenu i { align-self: center; width: 66%; height: 3px; flex: none; background: #ffffffaa; clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%); }
   #dock .sep { width: 1px; height: 22px; background: #ffffff26; margin: 0 6px; }
   .chip { display: flex; align-items: center; gap: 9px; padding: 5px 12px; border-radius: 99px; cursor: pointer; letter-spacing: .02em; color: var(--dim); }
   .chip:hover { color: var(--ink); background: #ffffff10; }
@@ -126,13 +130,18 @@
 
   <div id="top" class="fade"><button class="pill glass" data-opt><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Options</button></div>
 
+  <div id="pickmenu" class="glass" hidden>
+    <button class="chip" data-choose="files">Photos and videos</button>
+    <i></i>
+    <button class="chip" data-choose="folder">Folder</button>
+  </div>
   <div id="dock" class="glass fade">
-    <button class="chip" data-pick><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span id="folder">Pictures</span></button>
+    <button class="chip" data-pick><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span id="folder">Choose…</span></button>
     <span class="sep"></span>
     <label class="chip sw"><input type="checkbox" id="dq" checked><i></i>Perfect quality</label>
     <label class="chip sw"><input type="checkbox" checked id="tp"><i></i>Photos</label>
     <label class="chip sw"><input type="checkbox" checked id="tv"><i></i>Videos</label>
-    <label class="chip sw"><input type="checkbox" checked data-safe><i></i>Safety copy</label>
+    <label class="chip sw"><input type="checkbox" data-safe><i></i>Safety copy</label>
   </div>
 
   <div id="paused" class="card glass fade hide">
@@ -172,6 +181,7 @@
       <label><input type="radio" name="q" value="lossless" checked><span>Perfect</span></label>
       <label><input type="radio" name="q" value="invisible"><span>Invisible</span></label>
       <label><input type="radio" name="q" value="smallest"><span>Smallest</span></label>
+      <label><input type="radio" name="q" value="quick"><span>Quick</span></label>
     </div>
     <p class="cap" id="qcap"></p>
     <div id="detail">
@@ -187,8 +197,9 @@
     <label class="row"><div><div class="l">Remove GPS location</div><div class="cap">Strips where each photo was taken. Handy before you share them.</div></div><span class="sw"><input type="checkbox" id="o-gps"><i></i></span></label>
     <label class="row"><div><div class="l">Drop iPhone HDR and depth</div><div class="cap">Removes the hidden extra layers iPhones add. Saves space, but Portrait-mode editing stops working.</div></div><span class="sw"><input type="checkbox" id="o-hdr"><i></i></span></label>
     <h3>Safety</h3>
-    <label class="row"><div><div class="l">Keep a safety copy</div><div class="cap">Zips your originals next to the folder first. It takes up space until you delete it.</div></div><span class="sw"><input type="checkbox" checked id="so"><i></i></span></label>
+    <label class="row"><div><div class="l">Keep a safety copy</div><div class="cap">Zips your originals next to the folder first. It takes up space until you delete it.</div></div><span class="sw"><input type="checkbox" id="so"><i></i></span></label>
     <label class="row"><div><div class="l">Show before and after</div><div class="cap">When it finishes, compare a photo with its original.</div></div><span class="sw"><input type="checkbox" checked id="o-compare"><i></i></span></label>
+    <label class="row"><div><div class="l">Sounds</div><div class="cap">Short, quiet cues when you start, pause and finish.</div></div><span class="sw"><input type="checkbox" checked id="o-sounds"><i></i></span></label>
   </aside>
 </div></div>
 @@SCRIPT@@

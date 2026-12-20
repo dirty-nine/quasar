@@ -33,6 +33,8 @@ use tauri_plugin_dialog::DialogExt;
 /// Every command the UI can `invoke`.
 pub const COMMANDS: &[&str] = &[
     "pick_folder",
+    "pick_files",
+    "select_files",
     "get_state",
     "scan_folder",
     "get_settings",
@@ -88,6 +90,32 @@ async fn pick_folder<R: Runtime>(app: AppHandle<R>) -> CmdResult<Option<String>>
             .map(|p| display_path(&p)))
     })
     .await
+}
+
+/// Native file picker for one or many photos and videos. Empty on cancel.
+#[tauri::command(rename_all = "snake_case")]
+async fn pick_files<R: Runtime>(app: AppHandle<R>) -> CmdResult<Vec<String>> {
+    blocking(move || {
+        Ok(app
+            .dialog()
+            .file()
+            .set_title("Choose photos and videos to compress")
+            .add_filter("Photos and videos", &["jpg", "jpeg", "png", "webp", "heic", "heif", "tif", "tiff", "bmp", "mp4", "mov", "m4v", "mkv", "avi", "webm"])
+            .add_filter("All files", &["*"])
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.into_path().ok())
+            .map(|p| display_path(&p))
+            .collect())
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn select_files(service: State<'_, Service>, paths: Vec<String>) -> CmdResult<Option<String>> {
+    let s = svc(&service);
+    blocking(move || s.select(&paths)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -252,6 +280,8 @@ fn stay_awake_while_working(service: Service) {
 pub fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         pick_folder,
+        pick_files,
+        select_files,
         get_state,
         scan_folder,
         get_settings,
@@ -483,7 +513,7 @@ mod tests {
 
     #[test]
     fn command_and_event_lists_are_stable() {
-        assert_eq!(COMMANDS.len(), 25);
+        assert_eq!(COMMANDS.len(), 27);
         assert_eq!(
             EVENTS,
             &["estimate_progress", "backup_progress", "progress", "file_done", "run_state", "run_finished", "undo_progress"]

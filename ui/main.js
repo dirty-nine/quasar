@@ -21,8 +21,8 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /* ---------- state ---------- */
 const F = { folder: null, seq: 0, scan: null, scanning: null, before: 0, run: null, summary: null, busy: false, optOutOk: false, cancelling: null, finishing: false, undoPct: null, freeArmed: 0, resume: null };
-let S = { images: true, videos: true, recursive: true, mode: 'Lossless', min_gain_pct: 5, quality_threshold: null, backup: true, strip_metadata: false, video_codec_upgrade: false, include_raw: false, enabled_techniques: [], heic_drop_auxiliary: false }, pd = 0, pt = 0, shown = 0, shownTarget = 0, saveTimer = 0, scanTimer = 0;
-const msg = t => { view.idleSub = t || 'Looks exactly the same afterwards'; };
+let S = { images: true, videos: true, recursive: true, mode: 'Lossless', quick: false, min_gain_pct: 5, quality_threshold: null, backup: false, strip_metadata: false, video_codec_upgrade: false, include_raw: false, enabled_techniques: [], heic_drop_auxiliary: false }, pd = 0, pt = 0, shown = 0, shownTarget = 0, saveTimer = 0, scanTimer = 0;
+const msg = t => { view.idleSub = t || (S.backup ? 'Looks exactly the same afterwards' : 'Keep your own copy of this folder first'); };
 const errText = e => ({
   busy: 'quasar is busy for a moment. Try again.',
   bad_folder: "That folder can't be opened. Pick another one.",
@@ -33,6 +33,36 @@ const errText = e => ({
   cancelled: 'Stopped. Nothing was changed.',
   not_resumable: 'That run can no longer be picked up. Start again.',
 })[e.code] || 'Something went wrong. Nothing was changed.';
+
+/* ---------- sounds: very short and quiet, made here so there are no audio files ---------- */
+let ac = null, cued = 0;
+function tone(f0, f1, len, vol, at = 0, attack = .008) {
+  const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + len + .02);
+}
+const SOUNDS = {
+  start: () => { tone(196, 110, .6, .11, 0, .05); tone(294, 165, .5, .04, 0, .05); tone(98, 82, .7, .06, 0, .1); },
+  done: () => { tone(131, 131, .7, .12, 0, .09); tone(133, 133, .7, .06, 0, .09); tone(262, 262, .55, .035, 0, .09); tone(523, 523, .14, .07); tone(784, 784, .22, .07, .08); },
+  pause: () => tone(420, 300, .09, .08),
+  resume: () => tone(300, 430, .09, .08),
+  tick: () => tone(1100, 900, .03, .04),
+  thunk: () => tone(700, 550, .035, .05),
+  files: () => { tone(1000, 1100, .03, .04); tone(1350, 1450, .035, .04, .045); },
+};
+function sound(name) {
+  if (LS.get('quasar.sounds') === '0') return;
+  if (!['tick', 'thunk', 'files'].includes(name)) cued = performance.now();
+  try { ac = ac || new AudioContext(); ac.resume(); SOUNDS[name](); } catch (e) {}   // a sound must never stop a run
+}
+// Every button and choice ticks, switches and sliders thunk, choosing files steps up, unless the press already made its own sound.
+document.addEventListener('click', e => {
+  const el = e.target.closest('button, input');
+  if (!el || (el.type === 'checkbox' && !el.checked)) return;   // a switch sounds only when turned on
+  const at = performance.now(), name = el.type === 'checkbox' || el.type === 'range' ? 'thunk' : el.matches('[data-pick], [data-choose]') ? 'files' : 'tick';
+  setTimeout(() => { if (cued < at) sound(name); });
+}, true);
 
 /* ---------- screens ---------- */
 function setState(s) {
@@ -72,10 +102,12 @@ function folderNote() {
 /* ---------- folder + scan ---------- */
 const base = p => { const m = String(p).replace(/[\\/]+$/, '').split(/[\\/]/); return m[m.length - 1] || p; };
 const showFolder = p => { const el = $('#folder'); el.textContent = base(p); el.title = p; };
-async function chooseFolder(path) {
+// A folder, or hand-picked files (`picks`): the engine then stands their common folder in for them.
+async function chooseFolder(path, picks = []) {
   const my = ++F.seq;
-  F.folder = path; F.scan = null; F.scanning = null; F.resume = null; F.optOutOk = false; LS.set('quasar.folder', path);
+  F.folder = path; F.scan = null; F.scanning = null; F.resume = null; F.optOutOk = false; LS.set('quasar.folder', path); LS.set('quasar.picks', JSON.stringify(picks));
   showFolder(path); msg(); idleView();
+  if (picks.length) { const el = $('#folder'); el.textContent = picks.length === 1 ? base(picks[0]) : picks.length + ' files'; el.title = picks.join('\n'); }
   const r = await API.findResumable(path).catch(() => null);
   if (my !== F.seq) return;
   if (r && state === 'idle') { showResume(r); doScan(my); return; }
@@ -97,35 +129,56 @@ function doScan(my = F.seq) {
   F.scanning = p; if (state === 'idle') msg('Looking through your folder…'); idleView(); return p;
 }
 function showPhotos(folder) {
-  const key = folder + '|' + S.recursive;
+  const key = folder + '|' + S.recursive + '|' + LS.get('quasar.picks');
   if (F.photos === key) return;
   F.photos = key; setPhotos([]);
   API.thumbnails(folder, S.recursive).then(u => { if (F.photos === key) { setPhotos(u); if (!u.length) F.photos = null; } }).catch(() => { F.photos = null; });
 }
 const rescanSoon = () => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { F.seq++; doScan(F.seq); }, 350); };
-async function pickFolder() {
-  if (state !== 'idle' || F.busy) return;
-  try { const p = await API.pickFolder(); if (p) await chooseFolder(p); } catch (e) { msg(errText(e)); }
+// Files and folders from the picker or a drop. One folder alone is just that folder.
+async function choosePaths(paths) {
+  try {
+    const root = await API.select(paths); if (!root) return;
+    const one = paths.length === 1 && base(paths[0]) === base(root);
+    await chooseFolder(root, one ? [] : paths);
+  } catch (e) { msg(errText(e)); idleView(); }
 }
+// The menu opens straight above the button that was clicked.
+const pickMenu = show => {
+  const m = $('#pickmenu'); m.hidden = !show;
+  if (!show) return;
+  const p = m.offsetParent, out = p.getBoundingClientRect(), b = document.querySelector('[data-pick]').getBoundingClientRect(), k = out.width / p.offsetWidth || 1;
+  m.style.left = Math.max(8, (b.left + b.width / 2 - out.left) / k - m.offsetWidth / 2) + 'px';
+};
+async function pick(kind) {
+  pickMenu(false);
+  if (state !== 'idle' || F.busy) return;
+  try {
+    if (kind === 'folder') { const p = await API.pickFolder(); if (p) { await API.select([]); await chooseFolder(p); } return; }
+    const files = await API.pickFiles(); if (files.length) await choosePaths(files);
+  } catch (e) { msg(errText(e)); }
+}
+document.addEventListener('click', e => { if (!e.target.closest('#pickmenu, [data-pick]')) pickMenu(false); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') pickMenu(false); });
 
 /* ---------- settings ---------- */
 const modeVal = () => document.querySelector('#mode input:checked').value;
 function collect() {
   return { ...S, images: $('#tp').checked, videos: $('#tv').checked, recursive: $('#o-rec').checked,
-    mode: modeVal() === 'lossless' ? 'Lossless' : modeVal() === 'invisible' ? 'VisuallyLossless' : { Lossy: { quality: +qr.value } }, quality_threshold: null,
+    mode: modeVal() === 'lossless' ? 'Lossless' : modeVal() === 'smallest' ? { Lossy: { quality: +qr.value } } : 'VisuallyLossless', quick: modeVal() === 'quick', quality_threshold: null,
     video_codec_upgrade: $('#o-hevc').checked, strip_metadata: $('#o-gps').checked, heic_drop_auxiliary: $('#o-hdr').checked, backup: $('#so').checked };
 }
 function applyUi(s, keepBackup) {
   $('#tp').checked = s.images; $('#tv').checked = s.videos; $('#o-rec').checked = s.recursive;
   $('#o-hevc').checked = s.video_codec_upgrade; $('#o-gps').checked = s.strip_metadata; $('#o-hdr').checked = s.heic_drop_auxiliary;
-  const m = s.mode, v = m === 'Lossless' ? 'lossless' : m === 'VisuallyLossless' ? 'invisible' : 'smallest';
+  const m = s.mode, v = s.quick ? 'quick' : m === 'Lossless' ? 'lossless' : m === 'VisuallyLossless' ? 'invisible' : 'smallest';
   if (v === 'smallest') qr.value = Math.min(95, Math.max(30, m.Lossy.quality)); qsync();
   document.querySelector(`#mode input[value=${v}]`).checked = true; mode(v);
   if (!keepBackup) { $('#so').checked = $('[data-safe]').checked = s.backup; }
 }
 function onSettings(rescan) {
   S = collect(); F.optOutOk = false; if (state === 'idle') { msg(F.scanning ? 'Looking through your folder…' : folderNote()); idleView(); }
-  clearTimeout(saveTimer); saveTimer = setTimeout(() => API.saveSettings({ ...S, backup: true }).catch(() => {}), 400);   // a safety-copy opt-out is per run and never saved
+  clearTimeout(saveTimer); saveTimer = setTimeout(() => API.saveSettings({ ...S, backup: false }).catch(() => {}), 400);   // a safety copy is chosen per run and never saved
   if (rescan) rescanSoon();
 }
 
@@ -135,16 +188,15 @@ async function startFlow() {
   S = collect(); msg();
   if (!F.folder) { msg('Choose a folder first.'); return; }
   if (!S.images && !S.videos) { msg('Turn on Photos or Videos first.'); return; }
-  if (!S.backup && !F.optOutOk) { F.optOutOk = true; msg('No safety copy means no undo. Click again to go ahead.'); return; }
   F.busy = true; F.run = { phase: 'scan', live: true, done: 0, total: 0, saved: 0, backup: S.backup }; F.summary = null; F.finishing = false;
-  pd = pt = 0; view.workSub = 'Looking through your folder'; setState('working');
+  pd = pt = 0; view.workSub = 'Looking through your folder'; setState('working'); sound('start');
   try {
     if (F.scanning) await F.scanning;
     if (!F.scan) throw Object.assign(new Error('scan'), { code: 'bad_folder' });
     F.before = eligible(); view.was = F.before ? fmtS(F.before) : '';
     if (!F.before) { F.run = null; setState('idle'); msg(folderNote()); idleView(); return; }
     shown = shownTarget = F.before; F.run.phase = 'backup'; view.workSub = S.backup ? 'Saving originals, then compressing' : 'Compressing';
-    API.saveSettings({ ...S, backup: true }).catch(() => {});
+    API.saveSettings({ ...S, backup: false }).catch(() => {});
     const r = await API.startRun(F.folder, S, S.backup);
     if (F.run) { F.run.total = r.total_files; F.run.phase = 'run'; view.workSub = 'Compressing'; view.workHint = 'Click the black hole to pause'; }
   } catch (e) {
@@ -158,13 +210,13 @@ async function doPause() {
   if (!F.run || state !== 'working') return;
   if (F.run.phase === 'scan' || F.run.phase === 'backup') { API.cancelRun().catch(() => {}); return; }   // still looking or writing the safety copy: stop, nothing has been changed yet
   if (F.run.phase !== 'run') return;
-  setState('paused'); pausedCard();
+  setState('paused'); pausedCard(); sound('pause');
   try { await API.pauseRun(); } catch { if (state === 'paused') { setState('working'); } }
 }
 async function doResume() {
   if (F.busy) return;
   if (F.run && F.run.live) {
-    F.busy = true; setState('working'); view.workSub = 'Compressing';
+    F.busy = true; setState('working'); sound('resume'); view.workSub = 'Compressing';
     try { await API.resumeRun(); } catch (e) { setState('paused'); pausedCard(errText(e)); } finally { F.busy = false; }
     return;
   }
@@ -222,7 +274,7 @@ function showDone() {
   const unreached = (s.not_processed || []).length, left = s.failed.length + s.skipped.length, before = F.before || s.total.bytes_before, after = Math.max(0, before - s.saved_bytes);
   const stuck = !saved && s.failed.length > 0;
   $('#dh').textContent = saved ? `${fmtS(before)} is now ${fmtS(after)}` : stuck ? 'Nothing could be shrunk' : F.stopped ? 'Stopped before anything changed' : 'Already as small as it gets';
-  $('#dsub').textContent = stuck ? `${plural(s.failed.length, 'file', 'files')} couldn't be changed and ${s.failed.length === 1 ? 'was' : 'were'} left exactly as ${s.failed.length === 1 ? 'it was' : 'they were'}.` : !saved ? 'Nothing was changed.' : s.backup_zip ? 'Nothing looks different. Your originals are in a safety copy.' : 'Nothing looks different.';
+  $('#dsub').textContent = stuck ? `${plural(s.failed.length, 'file', 'files')} couldn't be changed and ${s.failed.length === 1 ? 'was' : 'were'} left exactly as ${s.failed.length === 1 ? 'it was' : 'they were'}.` : !saved ? 'Nothing was changed.' : S.quick ? 'Not checked against the originals.' : s.backup_zip ? 'Nothing looks different. Your originals are in a safety copy.' : 'Nothing looks different.';
   const cap = (saved && s.backup_zip ? 'The space comes back once the safety copy is deleted.' : '') + (left && saved ? ` ${plural(left, 'file was', 'files were')} left as ${left === 1 ? 'it was' : 'they were'}.` : '');
   const dc = $('#dcap'); dc.textContent = (cap + (unreached ? ` Stopped early: ${plural(unreached, 'file', 'files')} not reached.` : '')).trim(); vis(dc, !!dc.textContent);
   const zip = $('#dzip'); zip.textContent = safe && s.backup_zip ? `Safety copy: ${s.backup_zip}` : ''; vis(zip, safe && !!s.backup_zip);
@@ -231,7 +283,7 @@ function showDone() {
   vis(free, safe); vis(undo, safe);
   if (!saved && s.undo_available) API.deleteBackup(s.path).catch(() => {});   // nothing changed, so the safety copy is not needed: do not leave a zip behind
   const f = fmt(after); view.num = f.num; view.unit = f.unit; view.tag = saved ? 'SWALLOWED FOR GOOD' : 'LEFT AS THEY WERE'; view.was = fmtS(before);
-  p = 1; E = 1; setState('done'); F.finishing = false; F.stopped = false;
+  p = 1; E = 1; setState('done'); sound('done'); F.finishing = false; F.stopped = false;
   if (safe && $('#o-compare').checked) openCompare();
 }
 
@@ -312,7 +364,7 @@ function fit() { const s = API.win ? Math.min(innerWidth / W, innerHeight / H) :
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (state === 'working' || (state === 'paused' && F.finishing)) {
-    pd += (pt - pd) * (1 - Math.exp(-dt * (F.finishing ? 2.4 : 3.2))); p = clamp(pd); E = ease(p);
+    pd += (pt - pd) * (1 - Math.exp(-dt * (F.finishing ? 30 : 3.2))); p = clamp(pd); E = ease(p);
     shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = f.num; view.unit = f.unit;
     if (F.finishing && pd > .985) showDone();
   } else if (state === 'paused') { p = clamp(pd); E = ease(p); shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = F.scan ? f.num : '…'; view.unit = f.unit; }
@@ -343,7 +395,8 @@ document.addEventListener('click', e => {
   else if ('undo' in b.dataset) undoDone(b);
   else if ('new' in b.dataset) leaveDone('');
   else if ('free' in b.dataset) freeCopy(b);
-  else if ('pick' in b.dataset) pickFolder();
+  else if ('pick' in b.dataset) { if (state === 'idle' && !F.busy) pickMenu($('#pickmenu').hidden); }
+  else if (b.dataset.choose) pick(b.dataset.choose);
 });
 
 /* ---------- the window: it has no frame, these are its buttons ---------- */
@@ -354,6 +407,8 @@ function winButton(what) {
 if (API.win) document.documentElement.classList.add('app');
 addEventListener('resize', () => { if (API.win) API.win.isMaximized().then(m => document.documentElement.classList.toggle('max', m)).catch(() => {}); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !els.cmp.classList.contains('hide')) closeCompare(); });
+$('#o-sounds').checked = LS.get('quasar.sounds') !== '0';
+$('#o-sounds').addEventListener('change', e => { LS.set('quasar.sounds', e.target.checked ? '1' : '0'); });
 $('#o-compare').checked = LS.get('quasar.compare') !== '0';
 $('#o-compare').addEventListener('change', e => LS.set('quasar.compare', e.target.checked ? '1' : '0'));
 
@@ -364,7 +419,8 @@ addEventListener('dragstart', e => e.preventDefault());
 /* ---------- options ---------- */
 const QCAP = { lossless: 'Same pixels, packed tighter. Nothing about your photos changes. The savings are modest. Videos are left alone.',
   invisible: "Drops detail your eyes can't pick up. Usually saves a lot more, and you won't see a difference.",
-  smallest: 'Biggest savings. Some fine detail is lost, and you choose how much below.' };
+  smallest: 'Biggest savings. Some fine detail is lost, and you choose how much below.',
+  quick: 'No safety checks, for speed. A crash or a bad result can ruin files, so keep your own copy of this folder.' };
 function mode(v) { $('#qcap').textContent = QCAP[v]; $('#detail').classList.toggle('on', v === 'smallest'); $('#dq').checked = v === 'lossless'; }
 document.querySelectorAll('#mode input').forEach(i => i.addEventListener('change', () => { mode(i.value); onSettings(); }));
 $('#dq').addEventListener('change', e => { const v = e.target.checked ? 'lossless' : 'invisible'; document.querySelector(`#mode input[value=${v}]`).checked = true; mode(v); onSettings(); });
@@ -384,13 +440,13 @@ async function boot() {
   await Promise.all([
     API.on('progress', onProgress), API.on('backup_progress', onBackup), API.on('run_finished', onFinished),
     API.on('undo_progress', () => {}), API.on('run_state', () => {}),
-    API.onDrop(paths => { if (paths.length && state === 'idle' && !F.busy) chooseFolder(paths[0]); }),
+    API.onDrop(paths => { if (paths.length && state === 'idle' && !F.busy) choosePaths(paths); }),
   ]).catch(() => {});
   const saved = await API.getSettings().catch(() => null);
   if (saved) {
     // Lossless is the default: the engine's own default is "Invisible", so the very first launch starts on Perfect.
     if (!LS.get('quasar.seen')) { saved.mode = 'Lossless'; LS.set('quasar.seen', '1'); }
-    saved.backup = true; applyUi(saved); S = collect();
+    saved.backup = false; applyUi(saved); S = collect(); if (state === 'idle') msg();
   }
   const st = await API.getState().catch(() => null);
   if (st && (st.phase === 'running' || st.phase === 'paused' || st.phase === 'backing_up') && st.folder) {   // the page was reloaded mid-run: pick it up
@@ -400,7 +456,10 @@ async function boot() {
     setState(st.phase === 'paused' ? 'paused' : 'working'); if (state === 'paused') pausedCard();
     return;
   }
-  let folder = LS.get('quasar.folder'); if (!folder) folder = await API.defaultFolder().catch(() => null);
-  if (folder) await chooseFolder(folder); else { $('#folder').textContent = 'Choose a folder…'; view.num = '0.0'; }
+  // Picked files come back as picks, never as the whole folder that holds them.
+  let picks = []; try { picks = JSON.parse(LS.get('quasar.picks') || '[]'); } catch (e) {}
+  let folder = picks.length ? await API.select(picks).catch(() => null) : LS.get('quasar.folder');
+  if (!folder) { picks = []; folder = await API.defaultFolder().catch(() => null); }
+  if (folder) await chooseFolder(folder, picks); else { $('#folder').textContent = 'Choose a folder…'; view.num = '0.0'; }
 }
 boot();

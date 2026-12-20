@@ -52,6 +52,11 @@ pub struct Settings {
     /// depth map or other auxiliary images. Off by default: such files are
     /// skipped (`SkipReason::HasAuxiliaryImages`).
     pub heic_drop_auxiliary: bool,
+    /// "Quick": no comparison with the original at all.
+    pub quick: bool,
+    /// Set by the pipeline on the lossless retry after a failed quality check.
+    #[serde(skip)]
+    pub retry: bool,
 }
 
 impl Settings {
@@ -71,6 +76,8 @@ impl Default for Settings {
             videos: true,
             recursive: true,
             mode: Mode::VisuallyLossless,
+            quick: false,
+            retry: false,
             min_gain_pct: 5.0,
             quality_threshold: None,
             backup: true,

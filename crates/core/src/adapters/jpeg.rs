@@ -1,9 +1,9 @@
 //! JPEG: lossless via `jpegtran`, lossy via `cjpeg` (mozjpeg) re-encode.
 
-use crate::metadata::copy_metadata_with;
 use super::{abs, os, pick, quality, require_exists, run_checked, Staged};
 use crate::compressor::{Compressor, TechniqueInfo};
-use crate::{Mode, Result, Settings};
+use crate::types::SkipReason;
+use crate::{Error, Mode, Result, Settings};
 
 /// Which technique will run for these settings, or why none can.
 pub fn technique_for(mode: &Mode, s: &Settings) -> Result<&'static str> {
@@ -74,23 +74,106 @@ fn encode(input: &Path, output: &Path, s: &Settings, technique: &str) -> Result<
             input.into(),
         ];
         run_checked(&crate::tool::JPEGTRAN, &a)?;
+        readable(&std::fs::read(input)?)?;
     } else {
-        let q = quality(&s.mode).unwrap_or(82).to_string();
-        // Decode to PPM, then re-encode: cjpeg builds without JPEG
-        // input support cannot read a JPEG directly.
-        let ppm = Staged::new(output, "ppm");
-        run_checked(
-            &crate::tool::DJPEG,
-            &[OsString::from("-outfile"), ppm.path().into(), input.into()],
-        )?;
-        let a = os(&["-quality", &q, "-optimize", "-progressive", "-outfile"])
-            .into_iter()
-            .chain([staged.path().into(), ppm.path().into()])
-            .collect::<Vec<_>>();
-        run_checked(&crate::tool::CJPEG, &a)?;
-        // Re-encoding drops EXIF/ICC/XMP; put them all back or fail.
-        // djpeg does not rotate, so the orientation tag stays valid.
-        copy_metadata_with(input, staged.path(), false, &[])?;
+        let data = std::fs::read(input)?;
+        let kept = readable(&data)?;
+        let q = quality(&s.mode).unwrap_or(82);
+        if matches!(s.mode, Mode::Lossy { .. }) {
+            // Smallest: the slower, stronger encoder.
+            let ppm = Staged::new(output, "ppm");
+            run_checked(&crate::tool::DJPEG, &[OsString::from("-outfile"), ppm.path().into(), input.into()])?;
+            let a = os(&["-quality", &q.to_string(), "-optimize", "-progressive", "-outfile"])
+                .into_iter()
+                .chain([staged.path().into(), ppm.path().into()])
+                .collect::<Vec<_>>();
+            run_checked(&crate::tool::CJPEG, &a)?;
+            let mut out = std::fs::read(staged.path())?;
+            splice(&mut out, kept);
+            std::fs::write(staged.path(), out)?;
+        } else {
+            resave(&data, kept, staged.path(), q)?;
+        }
     }
     staged.commit()
+}
+
+/// Re-saves a JPEG inside this process: no external tools, no temp files.
+/// The photo's own metadata segments are carried over byte for byte.
+fn resave(data: &[u8], kept: Vec<u8>, output: &Path, quality: u8) -> Result<()> {
+    use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
+    let corrupt = |m: &str| Error::skip(SkipReason::Corrupt, m);
+    let mut head = zune_jpeg::JpegDecoder::new(data);
+    head.decode_headers().map_err(|_| corrupt("unreadable JPEG header"))?;
+    let (from, to) = match head.info().map(|i| i.components) {
+        Some(1) => (ColorSpace::Luma, jpeg_encoder::ColorType::Luma),
+        Some(3) => (ColorSpace::YCbCr, jpeg_encoder::ColorType::Ycbcr),
+        _ => return Err(Error::skip(SkipReason::Unsupported, "CMYK JPEG")),
+    };
+    let options = DecoderOptions::default().set_strict_mode(true).jpeg_set_out_colorspace(from);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(data, options);
+    let pixels = decoder.decode().map_err(|_| corrupt("damaged JPEG data"))?;
+    let (w, h) = decoder.dimensions().ok_or_else(|| corrupt("JPEG without a size"))?;
+
+    let mut out = Vec::with_capacity(data.len() / 2);
+    let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
+    encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
+    encoder
+        .encode(&pixels, w as u16, h as u16, to)
+        .map_err(|e| Error::Tool(format!("could not encode the JPEG: {e}")))?;
+    splice(&mut out, kept);
+    std::fs::write(output, out)?;
+    Ok(())
+}
+
+/// The metadata of a photo that is safe to re-save: whole, and with no video
+/// clip appended (phones do that for "motion photos"; re-saving drops it).
+fn readable(data: &[u8]) -> Result<Vec<u8>> {
+    let (kept, end) = split(data).ok_or_else(|| Error::skip(SkipReason::Corrupt, "not a complete JPEG"))?;
+    if data[end..].windows(4).any(|w| w == b"ftyp") {
+        return Err(Error::skip(SkipReason::Unsupported, "photo has a video clip inside"));
+    }
+    Ok(kept)
+}
+
+/// A whole JPEG from start marker to end marker (not cut off).
+pub(crate) fn is_complete(p: &Path) -> std::io::Result<bool> {
+    Ok(split(&std::fs::read(p)?).is_some())
+}
+
+/// Puts the original's metadata after the start marker and the encoder's own
+/// JFIF segment, if it wrote one.
+fn splice(out: &mut Vec<u8>, kept: Vec<u8>) {
+    let at = if out.get(2..4) == Some(&[0xFF, 0xE0]) {
+        4 + u16::from_be_bytes([out[4], out[5]]) as usize
+    } else {
+        2
+    };
+    out.splice(at..at, kept);
+}
+
+/// The metadata segments (EXIF, XMP, ICC, comments) and where the image ends.
+/// `None` when the file is cut off or not a JPEG.
+fn split(d: &[u8]) -> Option<(Vec<u8>, usize)> {
+    if !d.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let (mut kept, mut i) = (Vec::new(), 2);
+    loop {
+        // Skip compressed pixel data, stuffed bytes, restarts and padding.
+        while i + 1 < d.len() && !(d[i] == 0xFF && !matches!(d[i + 1], 0x00 | 0x01 | 0xD0..=0xD7 | 0xFF)) {
+            i += 1;
+        }
+        let marker = *d.get(i + 1)?;
+        if marker == 0xD9 {
+            return Some((kept, i + 2));
+        }
+        let len = u16::from_be_bytes([*d.get(i + 2)?, *d.get(i + 3)?]) as usize;
+        let segment = d.get(i..i + 2 + len)?;
+        // APP0 (JFIF) and APP14 (Adobe colour) describe the old encoding.
+        if matches!(marker, 0xE1..=0xED | 0xEF | 0xFE) {
+            kept.extend_from_slice(segment);
+        }
+        i += 2 + len;
+    }
 }

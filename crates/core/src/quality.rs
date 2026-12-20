@@ -101,6 +101,111 @@ pub fn passes(score: f32, s: &Settings) -> bool {
     score >= effective_threshold(s)
 }
 
+/// [`ssim`] for two JPEGs, computed in this process (no ffmpeg start per
+/// photo). Same window and weighting as ffmpeg's `ssim` filter on 4:2:0.
+pub fn jpeg_ssim(original: &Path, candidate: &Path) -> Result<f32> {
+    let (x, y) = (std::fs::read(original)?, std::fs::read(candidate)?);
+    // Compare in the original's chroma layout, as ffmpeg does: the thresholds
+    // were set against ffmpeg's scores.
+    let step = chroma_step(&x);
+    let (a, b) = (planes(original, &x, step)?, planes(candidate, &y, step)?);
+    if a.len() != b.len() || a.iter().zip(&b).any(|(x, y)| (x.1, x.2) != (y.1, y.2)) {
+        return Err(Error::Tool("the copy has a different size or colour layout".to_string()));
+    }
+    let weight = |i: usize| (a[i].1 * a[i].2) as f64;
+    let total: f64 = (0..a.len()).map(weight).sum();
+    Ok((0..a.len()).map(|i| plane_ssim(&a[i].0, &b[i].0, a[i].1, a[i].2) * weight(i) / total).sum::<f64>() as f32)
+}
+
+type Plane = (Vec<u8>, usize, usize);
+
+/// How many luma pixels one chroma sample covers (from the frame header).
+fn chroma_step(d: &[u8]) -> (usize, usize) {
+    let mut i = 2;
+    while i + 12 < d.len() && d[i] == 0xFF {
+        if matches!(d[i + 1], 0xC0..=0xC2) {
+            let luma = d[i + 11];
+            return (((luma >> 4) as usize).clamp(1, 4), ((luma & 15) as usize).clamp(1, 4));
+        }
+        i += 2 + u16::from_be_bytes([d[i + 2], d[i + 3]]) as usize;
+    }
+    (2, 2)
+}
+
+/// Full-size luma, plus both chroma planes averaged down by `step`.
+fn planes(p: &Path, data: &[u8], (sx, sy): (usize, usize)) -> Result<Vec<Plane>> {
+    use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
+    let bad = |m: &str| Error::Tool(format!("cannot decode {}: {m}", p.display()));
+    let mut head = zune_jpeg::JpegDecoder::new(data);
+    head.decode_headers().map_err(|_| bad("header"))?;
+    let colour = head.info().map(|i| i.components) != Some(1);
+    let space = if colour { ColorSpace::YCbCr } else { ColorSpace::Luma };
+    let options = DecoderOptions::default().jpeg_set_out_colorspace(space);
+    let mut d = zune_jpeg::JpegDecoder::new_with_options(data, options);
+    let px = d.decode().map_err(|_| bad("data"))?;
+    let (w, h) = d.dimensions().ok_or_else(|| bad("size"))?;
+    if !colour {
+        return Ok(vec![(px, w, h)]);
+    }
+    let mut out = vec![(px.iter().step_by(3).copied().collect(), w, h)];
+    let (cw, ch) = (w / sx, h / sy);
+    for c in 1..3 {
+        let at = |x: usize, y: usize| px[(y * w + x) * 3 + c] as u32;
+        let mut plane = Vec::with_capacity(cw * ch);
+        for y in 0..ch {
+            for x in 0..cw {
+                let sum: u32 = (0..sy).flat_map(|j| (0..sx).map(move |i| (i, j))).map(|(i, j)| at(sx * x + i, sy * y + j)).sum();
+                let n = (sx * sy) as u32;
+                plane.push(((sum + n / 2) / n) as u8);
+            }
+        }
+        out.push((plane, cw, ch));
+    }
+    Ok(out)
+}
+
+/// Mean SSIM of 8x8 windows placed every 4 pixels.
+fn plane_ssim(a: &[u8], b: &[u8], w: usize, h: usize) -> f64 {
+    let (bw, bh) = (w / 4, h / 4);
+    if bw < 2 || bh < 2 {
+        return if a == b { 1.0 } else { 0.0 };
+    }
+    // Per 4x4 block: sum a, sum b, sum of squares, sum of products.
+    let row = |y: usize| -> Vec<[i64; 4]> {
+        (0..bw)
+            .map(|x| {
+                let mut s = [0i64; 4];
+                for j in 0..4 {
+                    let start = (y * 4 + j) * w + x * 4;
+                    for i in start..start + 4 {
+                        let (p, q) = (a[i] as i64, b[i] as i64);
+                        s[0] += p;
+                        s[1] += q;
+                        s[2] += p * p + q * q;
+                        s[3] += p * q;
+                    }
+                }
+                s
+            })
+            .collect()
+    };
+    let (c1, c2) = (416.0f64, 235963.0f64);
+    let mut above = row(0);
+    let mut sum = 0.0;
+    for y in 1..bh {
+        let below = row(y);
+        for x in 0..bw - 1 {
+            let s: [i64; 4] = std::array::from_fn(|k| above[x][k] + above[x + 1][k] + below[x][k] + below[x + 1][k]);
+            let (s1, s2) = (s[0] as f64, s[1] as f64);
+            let vars = s[2] as f64 * 64.0 - s1 * s1 - s2 * s2;
+            let covar = s[3] as f64 * 64.0 - s1 * s2;
+            sum += (2.0 * s1 * s2 + c1) * (2.0 * covar + c2) / ((s1 * s1 + s2 * s2 + c1) * (vars + c2));
+        }
+        above = below;
+    }
+    sum / ((bw - 1) * (bh - 1)) as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -44,9 +44,11 @@ use std::path::Path;
 
 pub struct PngAdapter;
 
-fn oxipng(input: &Path, out: &Path) -> Result<()> {
+fn oxipng(input: &Path, out: &Path, mode: &Mode) -> Result<()> {
+    // Only Smallest is worth the extra seconds of a higher effort level.
+    let level = if matches!(mode, Mode::Lossy { .. }) { "4" } else { "1" };
     // No --strip: all ancillary chunks (eXIf, iCCP, ...) are kept.
-    let a: Vec<OsString> = vec!["-o".into(), "4".into(), "--out".into(), out.into(), input.into()];
+    let a: Vec<OsString> = vec!["-o".into(), level.into(), "--out".into(), out.into(), input.into()];
     run_checked(&crate::tool::OXIPNG, &a).map(|_| ())
 }
 
@@ -100,7 +102,7 @@ impl Compressor for PngAdapter {
 fn encode(input: &Path, output: &Path, s: &Settings, technique: &str) -> Result<()> {
     let staged = Staged::new(output, "png");
     if technique == "png.oxipng" {
-        oxipng(input, staged.path())?;
+        oxipng(input, staged.path(), &s.mode)?;
     } else {
         let q = quality(&s.mode).unwrap_or(82);
         let quant = Staged::new(output, "quant");
@@ -126,7 +128,7 @@ fn encode(input: &Path, output: &Path, s: &Settings, technique: &str) -> Result<
             return Err(failure(&pngquant, &out));
         }
         if s.technique_enabled("png.oxipng") {
-            oxipng(quant.path(), staged.path())?;
+            oxipng(quant.path(), staged.path(), &s.mode)?;
         } else {
             std::fs::copy(quant.path(), staged.path())?;
         }

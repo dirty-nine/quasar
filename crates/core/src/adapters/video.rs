@@ -385,6 +385,9 @@ fn encoder_chain(t: Target, info: &VideoInfo, s: &Settings, lossless: bool) -> V
 fn enc_args(t: Target, enc: Enc, mode: &Mode, ordinal: usize, ext: &str, threads: Option<usize>) -> Vec<OsString> {
     let crf = crf_for(mode);
     let lossless = matches!(mode, Mode::Lossless);
+    // Smallest takes the slower settings that make smaller files.
+    let strong = matches!(mode, Mode::Lossy { .. });
+    let pick = |slow: &'static str, fast: &'static str| if strong { slow } else { fast };
     let mut a: Vec<String> = Vec::new();
     let cv = format!("-c:v:{ordinal}");
     match enc {
@@ -398,13 +401,13 @@ fn enc_args(t: Target, enc: Enc, mode: &Mode, ordinal: usize, ext: &str, threads
             a.extend([cv, name.into()]);
             match h {
                 HwEncoder::Nvenc => a.extend(
-                    ["-preset", "p5", "-rc", "vbr", "-cq", &q, "-b:v", "0"].map(String::from),
+                    ["-preset", pick("p5", "p1"), "-rc", "vbr", "-cq", &q, "-b:v", "0"].map(String::from),
                 ),
                 HwEncoder::QuickSync => {
-                    a.extend(["-preset", "medium", "-global_quality", &q].map(String::from))
+                    a.extend(["-preset", pick("medium", "veryfast"), "-global_quality", &q].map(String::from))
                 }
                 _ => a.extend(
-                    ["-rc", "cqp", "-qp_i", &amf, "-qp_p", &amf, "-qp_b", &amf, "-quality", "quality"]
+                    ["-rc", "cqp", "-qp_i", &amf, "-qp_p", &amf, "-qp_b", &amf, "-quality", pick("quality", "speed")]
                         .map(String::from),
                 ),
             }
@@ -415,13 +418,13 @@ fn enc_args(t: Target, enc: Enc, mode: &Mode, ordinal: usize, ext: &str, threads
             let scaled = |k: f32| ((crf as f32) * k).round().to_string();
             match name {
                 "libx264" => {
-                    a.extend(["-preset", "medium", "-crf", &crf.to_string()].map(String::from));
+                    a.extend(["-preset", pick("medium", "veryfast"), "-crf", &crf.to_string()].map(String::from));
                     if let Some(n) = threads {
                         a.extend(["-threads".into(), n.to_string()]);
                     }
                 }
                 "libx265" => {
-                    a.extend(["-preset", "medium", "-crf", &crf.to_string()].map(String::from));
+                    a.extend(["-preset", pick("medium", "veryfast"), "-crf", &crf.to_string()].map(String::from));
                     let mut p = if lossless { "log-level=error:lossless=1" } else { "log-level=error" }.to_string();
                     if let Some(n) = threads {
                         a.extend(["-threads".into(), n.to_string()]);
@@ -734,13 +737,15 @@ impl VideoCompressor {
 
             before += size(piece.path());
             after += size(encoded.path());
-            score += crate::quality::ssim(piece.path(), encoded.path())?;
+            if !s.quick {
+                score += crate::quality::ssim(piece.path(), encoded.path())?;
+            }
         }
         Ok(if before == 0 || after == 0 {
             None
         } else if !crate::pipeline::passes_size_gate(before, after, s) {
             Some(SkipReason::NotSmaller)
-        } else if !crate::quality::passes(score / TRIAL_POSITIONS.len() as f32, s) {
+        } else if !s.quick && !crate::quality::passes(score / TRIAL_POSITIONS.len() as f32, s) {
             Some(SkipReason::QualityBelowThreshold)
         } else {
             None
@@ -795,6 +800,12 @@ impl VideoCompressor {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hardware_encoding_uses_the_fastest_amd_setting() {
+        let a = super::enc_args(super::Target::H264, super::Enc::Hw(super::HwEncoder::Amf), &crate::Mode::VisuallyLossless, 0, "mp4", None);
+        assert!(a.windows(2).any(|w| w[0] == "-quality" && w[1] == "speed"), "{a:?}");
+    }
+
     use super::*;
 
     fn strs(v: Vec<OsString>) -> Vec<String> {

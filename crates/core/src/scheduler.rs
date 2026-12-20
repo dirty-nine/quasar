@@ -250,6 +250,7 @@ fn journal_err(path: &Path, e: impl std::fmt::Display) -> Error {
 struct Journal {
     file: File,
     path: PathBuf,
+    flushed: std::time::Instant,
 }
 
 impl Journal {
@@ -257,7 +258,12 @@ impl Journal {
         let mut line = serde_json::to_vec(r).map_err(|e| journal_err(&self.path, e))?;
         line.push(b'\n');
         self.file.write_all(&line).map_err(|e| journal_err(&self.path, e))?;
-        self.file.sync_data().map_err(|e| journal_err(&self.path, e))
+        // Flushed about once a second, not after every file.
+        if self.flushed.elapsed().as_secs() >= 1 {
+            self.flushed = std::time::Instant::now();
+            self.file.sync_data().map_err(|e| journal_err(&self.path, e))?;
+        }
+        Ok(())
     }
 }
 
@@ -621,7 +627,7 @@ fn prepare(files: Vec<FileEntry>, s: &Settings, journal: &Path, backup: &BackupS
             return Err(journal_err(journal, e));
         }
         sync_dir_of(journal);
-        return Ok(Plan { todo: files, already_done: Vec::new(), journal: Journal { file: f, path: journal.into() } });
+        return Ok(Plan { todo: files, already_done: Vec::new(), journal: Journal { file: f, path: journal.into(), flushed: std::time::Instant::now() } });
     }
 
     // Resume an existing run.
@@ -659,7 +665,7 @@ fn prepare(files: Vec<FileEntry>, s: &Settings, journal: &Path, backup: &BackupS
             f.write_all(b"\n").map_err(|e| journal_err(journal, e))?;
         }
     }
-    let mut j = Journal { file: f, path: journal.into() };
+    let mut j = Journal { file: f, path: journal.into(), flushed: std::time::Instant::now() };
     j.append(&Record::Resume { at: now(), settings_hash: settings_hash(s), backup: backup.clone() })?;
     Ok(Plan { todo, already_done, journal: j })
 }

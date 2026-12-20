@@ -144,6 +144,9 @@ struct State {
     folder: Option<PathBuf>,
     active: Active,
     last: Option<LastRun>,
+    /// Hand-picked files: their common folder and the picks. A run of that
+    /// folder then touches nothing else.
+    picked: Option<(PathBuf, Vec<PathBuf>)>,
 }
 
 struct Shared {
@@ -447,7 +450,7 @@ impl Service {
             cfg,
             reg,
             em,
-            state: Mutex::new(State { phase: Phase::Idle, folder: None, active: Active::None, last: None }),
+            state: Mutex::new(State { phase: Phase::Idle, folder: None, active: Active::None, last: None, picked: None }),
         }))
     }
 
@@ -576,6 +579,55 @@ impl Service {
 
     // ------------------------------------------------------------- scan
 
+    /// Chooses what to compress: nothing or one folder clears the picks and
+    /// works on whole folders again. Anything else is remembered, and the
+    /// folder holding all of it is returned to stand for the selection.
+    pub fn select(&self, paths: &[String]) -> ServiceResult<Option<String>> {
+        let mut st = lock(&self.0.state);
+        if !st.phase.is_quiet() {
+            return Err(ServiceError::busy("choose files", st.phase));
+        }
+        st.picked = None;
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        let items: Vec<PathBuf> = paths.iter().filter_map(|p| fs::canonicalize(p).ok()).collect();
+        let bad = |m: &str| ServiceError::new(code::BAD_FOLDER, m);
+        let mut root = items.first().and_then(|p| p.parent()).ok_or_else(|| bad("Those files can't be opened."))?.to_path_buf();
+        if let [one] = items.as_slice() {
+            if one.is_dir() {
+                return Ok(Some(display_path(one)));
+            }
+        }
+        for p in &items {
+            while !p.starts_with(&root) {
+                root = root.parent().ok_or_else(|| bad("Choose files from one drive at a time."))?.to_path_buf();
+            }
+        }
+        let shown = display_path(&root);
+        st.picked = Some((root, items));
+        Ok(Some(shown))
+    }
+
+    fn picks(&self, canon: &Path) -> Option<Vec<PathBuf>> {
+        lock(&self.0.state).picked.as_ref().filter(|(root, _)| root == canon).map(|(_, items)| items.clone())
+    }
+
+    /// Whether subfolders must be walked: picks decide this themselves.
+    fn deep(&self, canon: &Path, recursive: bool) -> bool {
+        match self.picks(canon) {
+            Some(items) => items.iter().any(|p| p.is_dir() || p.parent() != Some(canon)),
+            None => recursive,
+        }
+    }
+
+    /// Drops everything that was not picked.
+    fn narrow(&self, canon: &Path, entries: &mut Vec<FileEntry>) {
+        if let Some(items) = self.picks(canon) {
+            entries.retain(|e| items.iter().any(|p| e.path.starts_with(p)));
+        }
+    }
+
     /// Scans the folder, stores it in the folder's index and reports totals.
     pub fn scan_folder(&self, path: &str, recursive: bool) -> ServiceResult<ScanReport> {
         // Read-only and outside the state machine, so picking another folder
@@ -588,8 +640,9 @@ impl Service {
         }
         guarded("scan a folder", || {
             let canon = canonical_folder(path)?;
-            let rep = scan::scan_quick(&canon, recursive)
+            let mut rep = scan::scan_quick(&canon, self.deep(&canon, recursive))
                 .map_err(|e| io_err(code::BAD_FOLDER, "Cannot scan", &canon, e))?;
+            self.narrow(&canon, &mut rep.entries);
             {
                 let mut st = lock(&self.0.state);
                 if st.phase.is_quiet() {
@@ -660,7 +713,8 @@ impl Service {
             self.em().send(Msg::Reset { base: Progress { done: 0, total: 0, saved_bytes: 0 } });
             let canon = canonical_folder(path)?;
             lock(&self.0.state).folder = Some(canon.clone());
-            let entries = scan::scan(&canon, s.recursive).map_err(|e| io_err(code::BAD_FOLDER, "Cannot scan", &canon, e))?;
+            let mut entries = scan::scan(&canon, self.deep(&canon, s.recursive)).map_err(|e| io_err(code::BAD_FOLDER, "Cannot scan", &canon, e))?;
+            self.narrow(&canon, &mut entries);
             let files = eligible(entries, &self.0.reg, s);
             let tx = self.em().sender();
             let progress = move |done: u64, total: u64| {
@@ -768,9 +822,10 @@ impl Service {
                 ));
             }
         }
-        let entries = scan::scan_cancellable(&canon, s.recursive, &flag)
+        let mut entries = scan::scan_cancellable(&canon, self.deep(&canon, s.recursive), &flag)
             .map_err(|e| ServiceError::from_core(code::BAD_FOLDER, e))?
             .entries;
+        self.narrow(&canon, &mut entries);
         let files = eligible(entries, &self.0.reg, s);
         if files.is_empty() {
             return Err(ServiceError::new(
@@ -826,7 +881,7 @@ impl Service {
             em.send(Msg::Backup(BackupProgress { stage: BackupStage::Verifying, done_bytes: 0, total_bytes: l.total_bytes }));
         }
         let workers = match self.0.cfg.workers {
-            0 => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).saturating_sub(1).max(1),
+            0 => std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2),
             n => n,
         };
         preview::stop_thumbnails();
@@ -1144,7 +1199,7 @@ impl Service {
         if !lock(&self.0.state).phase.is_quiet() {
             return Ok(Vec::new());
         }
-        Ok(preview::thumbnails(&canon, recursive))
+        Ok(preview::thumbnails(&canon, self.deep(&canon, recursive), self.picks(&canon)))
     }
 
     /// A before/after pair of the `n`-th compressed image of this folder's run.
