@@ -16,3 +16,7 @@ See `THIRD_PARTY.md` (bundled tools and licences).
 powershell -File scripts\fetch-sidecars.ps1 -Only ffmpeg,exiftool,libjpeg-turbo,oxipng,libwebp,libheif,libtiff -LocalToolDir <folder with ffmpeg (scripts/build-ffmpeg.sh), heif-enc, heif-dec, tiffcp and their DLLs>
 npx @tauri-apps/cli@2 build --config src-tauri/tauri.sidecars.conf.json --config src-tauri/tauri.sidecar-runtime.conf.json
 ```
+
+## Licence
+
+quasar's own code is under the [MIT licence](LICENSE). The bundled tools keep their own licences: see `THIRD_PARTY.md`.
