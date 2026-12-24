@@ -284,6 +284,7 @@ function showDone() {
   vis(free, safe); vis(undo, safe);
   if (!saved && s.undo_available) API.deleteBackup(s.path).catch(() => {});   // nothing changed, so the safety copy is not needed: do not leave a zip behind
   const f = fmt(after); view.num = f.num; view.unit = f.unit; view.tag = saved ? 'SWALLOWED FOR GOOD' : 'LEFT AS THEY WERE'; view.was = fmtS(before);
+  const cut = saved ? Math.round(s.saved_bytes / before * 100) : 0; view.less = saved ? `${cut || 'under 1'}% smaller` : '';
   p = 1; E = 1; setState('done'); sound('done'); F.finishing = false; F.stopped = false;
   if (safe && $('#o-compare').checked) openCompare();
 }

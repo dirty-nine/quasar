@@ -164,6 +164,7 @@ void main(){
       ttext('was', x, 82, 12, '#f6efe866', 'cap', 'left', 3); ttext(view.was, x, 102, 17, '#f6efe877', 'ui', 'left', 1);
     }
     ttext((now - roll.at < roll.ms/2 ? roll.oldUnit : roll.unit) + (state === 'done' ? '  ·  ' + view.tag : '  ·  OF PHOTOS'), 450, 146, 13, '#f6efe8bb', 'cap', 'center', 5);
+    if (state === 'done' && view.less) ttext(view.less, 450, 170, 12, '#ffb976', 'cap', 'center', 3);
     if (state === 'idle') { ttext('Click the black hole', 450, 494, 24, '#fff6eeff', 'ui', 'center', 2.5); ttext(view.idleSub, 450 + shake(now), 522, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
     else if (state === 'working') { ttext(view.workHint, 450, 494, 20, '#fff6eecc', 'ui', 'center', 2); ttext(view.workSub, 450, 520, 13.5, '#f6efe888', 'cap', 'center', 1.5); }
   } };
