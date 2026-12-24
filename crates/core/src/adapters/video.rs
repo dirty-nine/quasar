@@ -4,7 +4,7 @@
 //! stripped here.
 
 use super::{abs, os, require_exists, run_checked, Staged};
-use crate::compressor::{Compressor, TechniqueInfo};
+use crate::compressor::Compressor;
 use crate::tool::{FFMPEG, FFPROBE};
 use crate::{Error, Mode, Result, Settings, SkipReason};
 use std::collections::HashMap;
@@ -576,27 +576,8 @@ impl Compressor for VideoCompressor {
         matches!(ext, "mp4" | "mov" | "mkv" | "avi" | "webm")
     }
 
-    fn techniques(&self) -> Vec<TechniqueInfo> {
-        let t = |id, label, why, why_not, risk, savings, lossy| TechniqueInfo {
-            id,
-            label,
-            kinds: vec!["video"],
-            why,
-            why_not,
-            risk,
-            typical_savings: savings,
-            lossy,
-        };
-        vec![
-            t("video.x264", "H.264 re-encode (x264)", "Re-encodes H.264 at a constant quality; audio, subtitles, size and frame rate are kept.", "Little to gain on already tightly compressed files.", "Low; slightly softer detail at lower quality settings.", "20-60%", true),
-            t("video.x265", "HEVC re-encode (x265)", "Re-encodes HEVC at a constant quality; audio, subtitles, size and frame rate are kept.", "Slow; little to gain on already tight files.", "Low; slightly softer detail at lower quality settings.", "20-50%", true),
-            t("video.nvenc", "NVIDIA NVENC", "Hardware encoding on NVIDIA GPUs: much faster.", "Larger files than x264/x265 at the same quality.", "Low.", "10-40%", true),
-            t("video.qsv", "Intel Quick Sync", "Hardware encoding on Intel GPUs: much faster.", "Larger files than x264/x265 at the same quality.", "Low.", "10-40%", true),
-            t("video.amf", "AMD AMF", "Hardware encoding on AMD GPUs: much faster.", "Larger files than x264/x265 at the same quality.", "Low.", "10-40%", true),
-            t("video.upgrade_hevc", "Upgrade H.264 to HEVC", "HEVC is typically 30-50% smaller than H.264 at the same quality.", "Older players and some editors cannot play HEVC; the codec changes.", "Medium: compatibility.", "30-50%", true),
-            t("video.av1", "AV1 re-encode", "Re-encodes AV1 sources at constant quality.", "Very slow.", "Low.", "10-40%", true),
-            t("video.vp9", "VP9 re-encode", "Re-encodes VP9 sources at constant quality.", "Slow.", "Low.", "10-40%", true),
-        ]
+    fn techniques(&self) -> &'static [&'static str] {
+        &ALL_TECHNIQUES
     }
 
     fn compress(&self, input: &Path, output: &Path, s: &Settings) -> Result<()> {

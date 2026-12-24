@@ -157,8 +157,8 @@ mod windows_argv_tests {
 
     /// Tools that read argv in the ANSI code page on Windows.
     /// (`heif-convert` is the older name of `heif-dec`, used when that is absent.)
-    const ANSI_TOOLS: [&str; 9] =
-        ["cjpeg", "djpeg", "jpegtran", "pngquant", "gifsicle", "tiffcp", "heif-enc", "heif-dec", "heif-convert"];
+    const ANSI_TOOLS: [&str; 8] =
+        ["cjpeg", "djpeg", "jpegtran", "pngquant", "tiffcp", "heif-enc", "heif-dec", "heif-convert"];
 
     fn have(tools: &[&Tool]) -> bool {
         let missing: Vec<&str> = tools.iter().filter(|t| t.locate().is_err()).map(|t| t.name).collect();
@@ -197,7 +197,7 @@ mod windows_argv_tests {
     #[test]
     fn every_c_tool_argument_is_ascii_for_a_cyrillic_folder() {
         use tool::*;
-        if !have(&[&FFMPEG, &CJPEG, &DJPEG, &JPEGTRAN, &PNGQUANT, &GIFSICLE, &TIFFCP, &HEIF_ENC, &super::heic::decoder(), &EXIFTOOL, &OXIPNG]) {
+        if !have(&[&FFMPEG, &CJPEG, &DJPEG, &JPEGTRAN, &PNGQUANT, &TIFFCP, &HEIF_ENC, &super::heic::decoder(), &EXIFTOOL, &OXIPNG]) {
             return;
         }
         let t = tempfile::tempdir().unwrap();
@@ -205,7 +205,6 @@ mod windows_argv_tests {
         std::fs::create_dir(&dir).unwrap();
         let jpg = make(&dir, "фото é.jpg", &["-q:v", "2"]);
         let png = make(&dir, "фото é.png", &[]);
-        let gif = make(&dir, "фото é.gif", &[]);
         let tif = make(&dir, "фото é.tif", &["-compression_algo", "raw"]);
         let heic = dir.join("фото é.heic");
         {
@@ -228,7 +227,6 @@ mod windows_argv_tests {
             ("jpeg lossless (jpegtran)", Box::new(super::jpeg::JpegAdapter), &jpg, &lossless),
             ("jpeg lossy (djpeg + cjpeg)", Box::new(super::jpeg::JpegAdapter), &jpg, &lossy),
             ("png lossy (pngquant)", Box::new(super::png::PngAdapter), &png, &lossy),
-            ("gif (gifsicle)", Box::new(super::gif::GifAdapter), &gif, &lossy),
             ("tiff (tiffcp)", Box::new(super::bmp_tiff::BmpTiffAdapter), &tif, &lossless),
             ("heic (heif-dec + heif-enc)", Box::new(super::heic::HeicAdapter), &heic, &lossy),
         ];

@@ -28,17 +28,16 @@ pub const JPEGTRAN: Tool = Tool { name: "jpegtran" };
 pub const OXIPNG: Tool = Tool { name: "oxipng" };
 pub const PNGQUANT: Tool = Tool { name: "pngquant" };
 pub const CWEBP: Tool = Tool { name: "cwebp" };
-pub const GIFSICLE: Tool = Tool { name: "gifsicle" };
 pub const HEIF_ENC: Tool = Tool { name: "heif-enc" };
 pub const HEIF_DEC: Tool = Tool { name: "heif-dec" };
 pub const TIFFCP: Tool = Tool { name: "tiffcp" };
 pub const HEIF_CONVERT: Tool = Tool { name: "heif-convert" };
 
 /// Every tool constant above.
-pub const TOOLS: &[Tool] = &[FFMPEG, FFPROBE, EXIFTOOL, CJPEG, DJPEG, JPEGTRAN, OXIPNG, PNGQUANT, CWEBP, GIFSICLE, HEIF_ENC, HEIF_DEC, TIFFCP, HEIF_CONVERT];
+pub const TOOLS: &[Tool] = &[FFMPEG, FFPROBE, EXIFTOOL, CJPEG, DJPEG, JPEGTRAN, OXIPNG, PNGQUANT, CWEBP, HEIF_ENC, HEIF_DEC, TIFFCP, HEIF_CONVERT];
 
 /// Tools the app must bundle (Tauri `externalBin`): every tool core runs.
-pub const ALL_TOOLS: &[&str] = &["ffmpeg", "ffprobe", "exiftool", "cjpeg", "djpeg", "jpegtran", "oxipng", "pngquant", "cwebp", "gifsicle", "heif-enc", "heif-dec", "tiffcp"];
+pub const ALL_TOOLS: &[&str] = &["ffmpeg", "ffprobe", "exiftool", "cjpeg", "djpeg", "jpegtran", "oxipng", "pngquant", "cwebp", "heif-enc", "heif-dec", "tiffcp"];
 
 /// Tools tried only when a bundled one is missing (older libheif ships
 /// `heif-convert` instead of `heif-dec`); not bundled.

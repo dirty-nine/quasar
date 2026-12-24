@@ -235,9 +235,12 @@ mod tests {
         run_exiftool(&a, true).unwrap();
         // The pipeline's copy, as it runs on Windows (GPS stripped here).
         copy_metadata_via(&from, &to, true, &[], true).unwrap();
+        // A plain name to read back: exiftool cannot take this one on a command line.
+        let plain = d.path().join("plain.jpg");
+        std::fs::copy(&to, &plain).unwrap();
         let out = std::process::Command::new(crate::tool::EXIFTOOL.locate().unwrap())
-            .args(["-s3", "-Artist", "-GPSLatitude"])
-            .arg(&to)
+            .args(["-charset", "utf8", "-s3", "-Artist", "-GPSLatitude"])
+            .arg(&plain)
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Zoë", "Artist copied, GPS stripped");

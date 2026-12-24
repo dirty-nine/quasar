@@ -13,7 +13,6 @@ filetime = "0.2.30"
 infer = "0.22.0"
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 zune-jpeg = "0.4"
-rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.3"

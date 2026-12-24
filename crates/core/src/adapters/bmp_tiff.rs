@@ -3,7 +3,7 @@
 
 use crate::metadata::copy_metadata_with;
 use super::{abs, pick, require_exists, run_checked, Staged};
-use crate::compressor::{Compressor, TechniqueInfo};
+use crate::compressor::Compressor;
 use crate::{Error, Mode, Result, Settings};
 use std::ffi::OsString;
 use std::path::Path;
@@ -20,29 +20,8 @@ impl Compressor for BmpTiffAdapter {
         matches!(ext, "bmp" | "tiff" | "tif")
     }
 
-    fn techniques(&self) -> Vec<TechniqueInfo> {
-        vec![
-            TechniqueInfo {
-                id: "bmp_tiff.tiff_deflate",
-                label: "TIFF Deflate compression",
-                kinds: vec!["image"],
-                why: "Stores the pixels with lossless Deflate compression instead of raw (libtiff tiffcp).",
-                why_not: "Little to gain if the TIFF is already compressed.",
-                risk: "None: all pages, tags (Exif/GPS copied back with exiftool, which must be present), ICC profile and bit depth are kept.",
-                typical_savings: "30-80%",
-                lossy: false,
-            },
-            TechniqueInfo {
-                id: "bmp_tiff.bmp_repack",
-                label: "BMP repack",
-                kinds: vec!["image"],
-                why: "Rewrites the BMP without padding or unused header data.",
-                why_not: "BMP is uncompressed; savings are usually negligible and the file is then skipped.",
-                risk: "None: pixels are identical.",
-                typical_savings: "0-2%",
-                lossy: false,
-            },
-        ]
+    fn techniques(&self) -> &'static [&'static str] {
+        &["bmp_tiff.tiff_deflate", "bmp_tiff.bmp_repack"]
     }
 
     fn compress(&self, input: &Path, output: &Path, s: &Settings) -> Result<()> {

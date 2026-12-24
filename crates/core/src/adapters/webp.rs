@@ -1,7 +1,7 @@
 //! WebP via `cwebp`. Animated WebP is rejected (cwebp cannot encode it).
 
 use super::{abs, pick, quality, require_exists, run_checked, Staged};
-use crate::compressor::{Compressor, TechniqueInfo};
+use crate::compressor::Compressor;
 use crate::{Error, Mode, Result, Settings, SkipReason};
 
 /// Which technique will run for these settings, or why none can.
@@ -33,29 +33,8 @@ impl Compressor for WebpAdapter {
         ext == "webp"
     }
 
-    fn techniques(&self) -> Vec<TechniqueInfo> {
-        vec![
-            TechniqueInfo {
-                id: "webp.cwebp_lossless",
-                label: "WebP lossless re-encode",
-                kinds: vec!["image"],
-                why: "Re-encodes with the slowest, smallest lossless settings; pixels stay identical.",
-                why_not: "Slow, and gains are small if the file was already lossless-optimised. Animated WebP is refused.",
-                risk: "None: pixels are identical.",
-                typical_savings: "5-20%",
-                lossy: false,
-            },
-            TechniqueInfo {
-                id: "webp.cwebp_lossy",
-                label: "WebP lossy re-encode",
-                kinds: vec!["image"],
-                why: "Re-encodes at a lower quality for bigger savings.",
-                why_not: "Generation loss if the source was already lossy WebP. Animated WebP is refused.",
-                risk: "Low at default quality; artefacts at low quality.",
-                typical_savings: "20-50%",
-                lossy: true,
-            },
-        ]
+    fn techniques(&self) -> &'static [&'static str] {
+        &["webp.cwebp_lossless", "webp.cwebp_lossy"]
     }
 
     fn compress(&self, input: &Path, output: &Path, s: &Settings) -> Result<()> {

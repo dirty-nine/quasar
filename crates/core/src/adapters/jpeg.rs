@@ -1,7 +1,7 @@
 //! JPEG: lossless via `jpegtran`, lossy via `cjpeg` (mozjpeg) re-encode.
 
 use super::{abs, os, pick, quality, require_exists, run_checked, Staged};
-use crate::compressor::{Compressor, TechniqueInfo};
+use crate::compressor::Compressor;
 use crate::types::SkipReason;
 use crate::{Error, Mode, Result, Settings};
 
@@ -26,29 +26,8 @@ impl Compressor for JpegAdapter {
         matches!(ext, "jpg" | "jpeg")
     }
 
-    fn techniques(&self) -> Vec<TechniqueInfo> {
-        vec![
-            TechniqueInfo {
-                id: "jpeg.jpegtran",
-                label: "JPEG lossless optimise",
-                kinds: vec!["image"],
-                why: "Rebuilds Huffman tables and makes the file progressive without touching a single pixel.",
-                why_not: "Savings are modest; already-optimised files barely shrink.",
-                risk: "None: pixels are bit-identical.",
-                typical_savings: "5-15%",
-                lossy: false,
-            },
-            TechniqueInfo {
-                id: "jpeg.mozjpeg",
-                label: "JPEG re-encode (mozjpeg)",
-                kinds: vec!["image"],
-                why: "Re-encodes with an optimising encoder at a chosen quality for much bigger savings.",
-                why_not: "Quality drops slightly and the loss is not reversible without the backup. EXIF/ICC/XMP are copied back with exiftool, which must be present.",
-                risk: "Low at the default quality (82); visible artefacts at low quality.",
-                typical_savings: "20-50%",
-                lossy: true,
-            },
-        ]
+    fn techniques(&self) -> &'static [&'static str] {
+        &["jpeg.jpegtran", "jpeg.mozjpeg"]
     }
 
     fn compress(&self, input: &Path, output: &Path, s: &Settings) -> Result<()> {

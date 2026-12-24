@@ -3,7 +3,7 @@
 
 use crate::metadata::copy_metadata_with;
 use super::{abs, pick, quality, require_exists, run_checked, Staged};
-use crate::compressor::{Compressor, TechniqueInfo};
+use crate::compressor::Compressor;
 use crate::tool::Tool;
 use crate::{Error, Mode, Result, Settings, SkipReason};
 use std::ffi::OsString;
@@ -34,17 +34,8 @@ impl Compressor for HeicAdapter {
         matches!(ext, "heic" | "heif") && !matches!(mode, Mode::Lossless)
     }
 
-    fn techniques(&self) -> Vec<TechniqueInfo> {
-        vec![TechniqueInfo {
-            id: "heic.heif_enc",
-            label: "HEIC re-encode (libheif)",
-            kinds: vec!["image"],
-            why: "Re-encodes the image at a chosen quality; the file stays HEIC.",
-            why_not: "Generation loss. Photos with an HDR gain map or depth map (most iPhone photos) are skipped, because re-encoding would drop them, unless you allow it under More options.",
-            risk: "Low by default (photos with HDR or depth data are left alone); medium if you allow dropping that data.",
-            typical_savings: "20-50%",
-            lossy: true,
-        }]
+    fn techniques(&self) -> &'static [&'static str] {
+        &["heic.heif_enc"]
     }
 
     fn metadata_extra_args(&self) -> &'static [&'static str] {

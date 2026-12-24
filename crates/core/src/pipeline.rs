@@ -244,10 +244,6 @@ fn run(entry: &FileEntry, reg: &Registry, s: &Settings, temp_dir: &Path) -> Step
         Err(e) if is_in_use(&e, cfg!(windows)) => return Err(skipped(SkipReason::Locked)),
         Err(_) => return Err(skipped(SkipReason::Corrupt)),
     }
-    // GIFs are always left as they are (no gifsicle is shipped).
-    if ext == "gif" {
-        return Err(skipped(SkipReason::Unsupported));
-    }
     let Some(compressor) = reg.for_file(&ext, s) else {
         return Err(skipped(SkipReason::Unsupported));
     };

@@ -9,7 +9,7 @@
       src-tauri/binaries/<tool>-x86_64-pc-windows-msvc.exe
 
   for every tool in squeeze_core::tool::ALL_TOOLS (ffmpeg, ffprobe, exiftool,
-  cjpeg, djpeg, jpegtran, oxipng, pngquant, cwebp, gifsicle, heif-enc,
+  cjpeg, djpeg, jpegtran, oxipng, pngquant, cwebp, heif-enc,
   heif-dec, tiffcp). Files a tool needs next to it at run time (DLLs, the
   exiftool_files Perl runtime) go to src-tauri/binaries/runtime/, and the
   script writes src-tauri/tauri.sidecar-runtime.conf.json, which bundles them
@@ -81,7 +81,7 @@ $ManifestPath = Join-Path $BinDir 'sidecars.manifest.json'
 
 # The tools Squeeze runs; must equal squeeze_core::tool::ALL_TOOLS.
 $AllTools = @('ffmpeg', 'ffprobe', 'exiftool', 'cjpeg', 'djpeg', 'jpegtran', 'oxipng', 'pngquant', 'cwebp',
-  'gifsicle', 'heif-enc', 'heif-dec', 'tiffcp')
+  'heif-enc', 'heif-dec', 'tiffcp')
 
 function Fail([string]$msg) {
   Write-Host "ERROR: $msg" -ForegroundColor Red
@@ -296,7 +296,7 @@ if (-not $SkipSmokeTest) {
   New-Item -ItemType Directory -Force -Path $stage | Out-Null
   Copy-Item -Path (Join-Path $RuntimeDir '*') -Destination $stage -Recurse -Force
   $versionArgs = @{ ffmpeg = '-version'; ffprobe = '-version'; exiftool = '-ver'; cjpeg = '-version'; djpeg = '-version';
-    jpegtran = '-version'; oxipng = '--version'; pngquant = '--version'; cwebp = '-version'; gifsicle = '--version';
+    jpegtran = '-version'; oxipng = '--version'; pngquant = '--version'; cwebp = '-version';
     'heif-enc' = '--version'; 'heif-dec' = '--version'; tiffcp = '-h' }
   $bad = @()
   foreach ($tool in $manifest.tools.Keys) {

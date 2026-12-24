@@ -2,7 +2,7 @@
 
 use crate::metadata::copy_metadata_with;
 use super::{abs, failure, pick, quality, require_exists, run_checked, Staged};
-use crate::compressor::{Compressor, TechniqueInfo};
+use crate::compressor::Compressor;
 use crate::{Error, Mode, Result, Settings, SkipReason};
 
 /// Which technique will run for these settings, or why none can.
@@ -61,29 +61,8 @@ impl Compressor for PngAdapter {
         ext == "png"
     }
 
-    fn techniques(&self) -> Vec<TechniqueInfo> {
-        vec![
-            TechniqueInfo {
-                id: "png.oxipng",
-                label: "PNG lossless optimise",
-                kinds: vec!["image"],
-                why: "Finds a smaller zlib/filter combination; pixels stay bit-identical.",
-                why_not: "Savings are small on images that are already optimised. Animated PNG (APNG) is refused.",
-                risk: "None: pixels are bit-identical.",
-                typical_savings: "5-25%",
-                lossy: false,
-            },
-            TechniqueInfo {
-                id: "png.pngquant",
-                label: "PNG palette quantise (pngquant)",
-                kinds: vec!["image"],
-                why: "Reduces to a 256-colour palette, then optimises; large savings on graphics and screenshots.",
-                why_not: "Photos and smooth gradients can show banding; not reversible without the backup. pngquant drops ancillary chunks; EXIF and ICC are restored with exiftool when it is present, other chunks are lost. Animated PNG is refused.",
-                risk: "Medium: colours are approximated.",
-                typical_savings: "40-70%",
-                lossy: true,
-            },
-        ]
+    fn techniques(&self) -> &'static [&'static str] {
+        &["png.oxipng", "png.pngquant"]
     }
 
     fn compress(&self, input: &Path, output: &Path, s: &Settings) -> Result<()> {

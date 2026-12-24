@@ -14,7 +14,6 @@ oxipng-x86_64-pc-windows-msvc.exe
 pngquant-x86_64-pc-windows-msvc.exe
 cwebp-x86_64-pc-windows-msvc.exe
 djpeg-x86_64-pc-windows-msvc.exe
-gifsicle-x86_64-pc-windows-msvc.exe
 heif-enc-x86_64-pc-windows-msvc.exe
 heif-dec-x86_64-pc-windows-msvc.exe
 tiffcp-x86_64-pc-windows-msvc.exe
@@ -28,7 +27,7 @@ Files the tools need beside them at run time (the DLLs of the MSYS2/VC
 builds, exiftool's `exiftool_files` Perl runtime) go to `runtime/`; the
 script writes `../tauri.sidecar-runtime.conf.json`, which bundles them as
 resources at the install root (on Windows the resource folder is the
-install folder, next to `squeeze.exe` and the tools).
+install folder, next to `quasar.exe` and the tools).
 
 The list is declared in `../tauri.sidecars.conf.json`, not in
 `tauri.conf.json`: `tauri-build` refuses to build when a declared
@@ -42,7 +41,7 @@ files' `bundle` objects into one file):
 cargo tauri build --config src-tauri/tauri.sidecars.conf.json --config src-tauri/tauri.sidecar-runtime.conf.json
 ```
 
-At install time Tauri puts each tool next to `squeeze.exe` (suffix
+At install time Tauri puts each tool next to `quasar.exe` (suffix
 removed). The app passes that directory to the service as
 `ServiceConfig::sidecar_dir`, which sets `SQUEEZE_SIDECAR_DIR` (unless
 already set), so `Tool::locate` finds the bundled tool first and falls back

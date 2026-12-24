@@ -1,6 +1,6 @@
 //! Plain (ASCII) paths for the C command-line tools on Windows.
 //!
-//! cjpeg, djpeg, jpegtran, pngquant, gifsicle, tiffcp, heif-enc and heif-dec
+//! cjpeg, djpeg, jpegtran, pngquant, tiffcp, heif-enc and heif-dec
 //! read their arguments through the C runtime's `main(argc, argv)`. On
 //! Windows that `argv` is converted to the ANSI code page, so a path with a
 //! character outside it (a Cyrillic folder on a Western system, an emoji, a
@@ -313,7 +313,8 @@ mod tests {
         assert!(r.is_err());
         assert_eq!(std::fs::read(&output).unwrap(), b"result");
         SIMULATE_WINDOWS.with(|c| c.set(false));
-        // Fast path: the body sees the original paths.
+        // Fast path (plain names): the body sees the original paths.
+        let (input, output) = (t.path().join("in.jpg"), t.path().join("out.jpg"));
         with_tool_paths(&input, &output, |i, o| {
             assert_eq!((i, o), (input.as_path(), output.as_path()));
             Ok(())

@@ -3,7 +3,6 @@ pub mod adapters;
 pub mod backup;
 pub mod cancel;
 pub mod compressor;
-pub mod index;
 pub mod links;
 pub mod metadata;
 pub mod pipeline;
@@ -20,7 +19,6 @@ pub use types::*;
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
-    Sqlite(rusqlite::Error),
     /// A sidecar tool is missing or failed; the message says which and why.
     Tool(String),
     /// A known, expected condition under which the file is left as it is
@@ -59,7 +57,6 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Io(e) => write!(f, "io error: {e}"),
-            Error::Sqlite(e) => write!(f, "index error: {e}"),
             Error::Tool(m) => write!(f, "{m}"),
             Error::Skip(_, m) => write!(f, "{m}"),
             Error::Backup(m) => write!(f, "{m}"),
@@ -74,12 +71,6 @@ impl std::error::Error for Error {}
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Error::Io(e)
-    }
-}
-
-impl From<rusqlite::Error> for Error {
-    fn from(e: rusqlite::Error) -> Self {
-        Error::Sqlite(e)
     }
 }
 

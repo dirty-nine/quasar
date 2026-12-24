@@ -152,26 +152,6 @@
       "license_text_url": "https://chromium.googlesource.com/webm/libwebp/+/refs/tags/v1.6.0/COPYING and .../PATENTS"
     },
     {
-      "id": "gifsicle",
-      "provides": {
-        "gifsicle": "gifsicle.exe"
-      },
-      "version": "1.95",
-      "url": "https://eternallybored.org/misc/gifsicle/releases/gifsicle-1.95-win64.zip",
-      "archive": "zip",
-      "sha256": null,
-      "status": "UNVERIFIED — URL not verifiable from the CI sandbox (host refused); fill in on a networked machine",
-      "verification": "url-not-verifiable",
-      "verified_on": null,
-      "verified_how": "eternallybored.org was refused by the sandbox proxy (HTTP 403 connect_rejected), so neither the URL nor the archive layout was checked; the URL follows that site's published naming and must be confirmed (and the hash pinned) on a networked machine.",
-      "checksum_source": "No published checksum (third-party Windows build linked from https://www.lcdf.org/gifsicle/). Alternatively build from source (MSYS2: pacman -S mingw-w64-ucrt-x86_64-gifsicle) and use -LocalToolDir.",
-      "runtime": [],
-      "license": "GPL-2.0-only",
-      "license_files": [
-        "COPYING"
-      ]
-    },
-    {
       "id": "libheif",
       "provides": {
         "heif-enc": "heif-enc.exe",
