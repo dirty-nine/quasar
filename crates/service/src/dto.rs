@@ -5,7 +5,7 @@
 //! paths internally.
 
 use serde::{Deserialize, Serialize};
-use squeeze_core::{FileKind, Outcome, SkipReason};
+use quasar_core::{FileKind, Outcome, SkipReason};
 use std::path::Path;
 
 /// A path as shown to people: the Windows extended-length prefix is removed
@@ -305,7 +305,7 @@ pub struct ResumeInfo {
     pub backup_zip: Option<String>,
     pub backup_opted_out: bool,
     /// The settings the run was started with (a resume uses them).
-    pub settings: squeeze_core::Settings,
+    pub settings: quasar_core::Settings,
 }
 
 /// A finished run of a folder whose originals can still be restored from

@@ -299,7 +299,7 @@ pub(crate) mod tests {
     fn real_heif_enc_output_is_readable() {
         // Files made by the bundled encoder (what a replaced HEIC looks like).
         if crate::tool::HEIF_ENC.locate().is_err() || crate::tool::FFMPEG.locate().is_err() {
-            assert!(std::env::var("SQUEEZE_REQUIRE_TOOLS").as_deref() != Ok("1"), "heif-enc/ffmpeg missing");
+            assert!(std::env::var("QUASAR_REQUIRE_TOOLS").as_deref() != Ok("1"), "heif-enc/ffmpeg missing");
             eprintln!("SKIPPED: heif-enc/ffmpeg not found");
             return;
         }

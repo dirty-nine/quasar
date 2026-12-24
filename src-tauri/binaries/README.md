@@ -19,7 +19,7 @@ heif-dec-x86_64-pc-windows-msvc.exe
 tiffcp-x86_64-pc-windows-msvc.exe
 ```
 
-The list must equal `squeeze_core::tool::ALL_TOOLS` (every tool core
+The list must equal `quasar_core::tool::ALL_TOOLS` (every tool core
 runs; a test in `src-tauri/src/lib.rs` compares them). `heif-convert` is only
 a fallback for old libheif builds without `heif-dec` and is not bundled.
 
@@ -43,7 +43,7 @@ cargo tauri build --config src-tauri/tauri.sidecars.conf.json --config src-tauri
 
 At install time Tauri puts each tool next to `quasar.exe` (suffix
 removed). The app passes that directory to the service as
-`ServiceConfig::sidecar_dir`, which sets `SQUEEZE_SIDECAR_DIR` (unless
+`ServiceConfig::sidecar_dir`, which sets `QUASAR_SIDECAR_DIR` (unless
 already set), so `Tool::locate` finds the bundled tool first and falls back
 to `PATH` (development). The binaries themselves are not committed (see
 `../.gitignore`).

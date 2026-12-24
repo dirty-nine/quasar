@@ -1,10 +1,10 @@
 [package]
-name = "squeeze-core"
+name = "quasar-core"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
-name = "squeeze_core"
+name = "quasar_core"
 
 [dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }

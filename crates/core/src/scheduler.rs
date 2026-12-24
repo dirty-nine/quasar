@@ -557,7 +557,7 @@ impl Job {
         let sh = shared.clone();
         let already_done = plan.already_done;
         let handle = std::thread::Builder::new()
-            .name("squeeze-job".into())
+            .name("quasar-job".into())
             .spawn(move || coordinate(sh, workers, opts.video_workers, has_video, already_done, backup, journal))
             .map_err(Error::Io)?;
         Ok(Job { control: JobControl(shared), handle })
@@ -691,7 +691,7 @@ fn coordinate(
         .filter_map(|i| {
             let sh = sh.clone();
             std::thread::Builder::new()
-                .name(format!("squeeze-worker-{i}"))
+                .name(format!("quasar-worker-{i}"))
                 .spawn(move || work(&sh, video_limit, video_threads))
                 .ok()
         })

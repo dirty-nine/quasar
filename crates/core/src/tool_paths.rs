@@ -60,7 +60,8 @@ static WORK_ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// The default candidates: the temp folder, then `%ProgramData%\Squeeze\work`
 /// (shared by the users of the PC; used only when the user's own folders
-/// have non-ASCII paths).
+/// have non-ASCII paths). The folders keep the old project name, so jobs left
+/// by a crashed earlier version are still cleaned up.
 pub fn default_candidates() -> Vec<PathBuf> {
     let mut v = vec![std::env::temp_dir().join("squeeze-work")];
     if let Some(pd) = std::env::var_os("ProgramData") {

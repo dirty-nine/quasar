@@ -21,7 +21,7 @@
 //!   are collected and do not stop the run.
 
 use crate::pipeline::TEMP_MARKER;
-use crate::scan::{is_backup_zip, is_squeeze_temp};
+use crate::scan::{is_backup_zip, is_quasar_temp};
 use crate::{Error, FileEntry, Result};
 use chrono::{Datelike, NaiveDate, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,7 @@ impl Default for BackupHooks<'_> {
 /// Error text of a cancelled backup.
 pub const CANCELLED: &str = "backup cancelled";
 
+// Keeps the old project name so earlier backups are still recognised.
 const COMMENT_PREFIX: &str = "squeeze-backup 1\nroot=";
 const CHUNK: usize = 1 << 20;
 /// Extensions whose content is already compressed: stored, not deflated.
@@ -310,7 +311,7 @@ struct Item<'a> {
     name: String,
 }
 
-/// The files a backup holds: `files` minus squeeze temp files, backup zips
+/// The files a backup holds: `files` minus temp files, backup zips
 /// (including the zip being written) and duplicates; sorted by entry name.
 fn select<'a>(root: &Path, files: &'a [FileEntry], zip: &Path) -> Result<Vec<Item<'a>>> {
     let forms = root_forms(root);
@@ -318,7 +319,7 @@ fn select<'a>(root: &Path, files: &'a [FileEntry], zip: &Path) -> Result<Vec<Ite
     let mut out: BTreeMap<String, Item<'a>> = BTreeMap::new();
     for e in files {
         let file_name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if is_squeeze_temp(&file_name) || is_backup_zip(&file_name) || e.path == zip || e.path == partial {
+        if is_quasar_temp(&file_name) || is_backup_zip(&file_name) || e.path == zip || e.path == partial {
             continue;
         }
         let name = entry_name(&forms, &e.path)?;

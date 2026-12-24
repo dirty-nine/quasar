@@ -72,11 +72,11 @@ impl ServiceError {
     }
 
     /// Maps a core error; `ctx` names the step ("scan", "backup", ...).
-    pub fn from_core(code_for_io: &str, e: squeeze_core::Error) -> ServiceError {
-        use squeeze_core::Error as E;
+    pub fn from_core(code_for_io: &str, e: quasar_core::Error) -> ServiceError {
+        use quasar_core::Error as E;
         match e {
             E::Cancelled => ServiceError::new(CANCELLED, "Cancelled."),
-            E::Backup(m) if m == squeeze_core::backup::CANCELLED => ServiceError::new(CANCELLED, "Backup cancelled; nothing was changed."),
+            E::Backup(m) if m == quasar_core::backup::CANCELLED => ServiceError::new(CANCELLED, "Backup cancelled; nothing was changed."),
             E::Backup(m) => ServiceError::new(BACKUP_FAILED, format!("The backup failed, so no file was changed: {m}")),
             E::Journal(m) => ServiceError::new(JOURNAL, m),
             E::Io(io) => ServiceError::new(code_for_io, io.to_string()),

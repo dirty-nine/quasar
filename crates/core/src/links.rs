@@ -1,4 +1,4 @@
-//! Which folder entries are links that Squeeze must not walk into, back up,
+//! Which folder entries are links that quasar must not walk into, back up,
 //! compress or restore through.
 //!
 //! Only real links are skipped: symbolic links (file or folder) and, on

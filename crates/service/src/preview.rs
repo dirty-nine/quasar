@@ -2,9 +2,9 @@
 //! before/after pair of one compressed image (the "before" comes out of the
 //! safety copy). Read-only: nothing here changes a file of the user.
 
-use squeeze_core::scan;
-use squeeze_core::tool::{FFMPEG, HEIF_DEC};
-use squeeze_core::{FileEntry, FileKind};
+use quasar_core::scan;
+use quasar_core::tool::{FFMPEG, HEIF_DEC};
+use quasar_core::{FileEntry, FileKind};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};

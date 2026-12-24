@@ -68,6 +68,7 @@ pub const DISK_FULL: &str = "disk full";
 
 /// Marker in the names of every temp file and directory the pipeline and
 /// the adapters create (`.name.squeeze-...`).
+/// Keeps the old project name so leftovers from earlier versions are still found.
 pub const TEMP_MARKER: &str = ".squeeze-";
 
 /// Formats exiftool cannot write. The adapter (ffmpeg) carries their

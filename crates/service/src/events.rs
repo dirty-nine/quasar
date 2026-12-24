@@ -19,7 +19,7 @@
 
 use crate::dto::{BackupProgress, BackupStage, Count, FileResult, Progress, RunState, RunSummary};
 use serde::Serialize;
-use squeeze_core::scheduler::Event;
+use quasar_core::scheduler::Event;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -343,7 +343,7 @@ impl Emitter {
             held: Vec::new(),
         };
         std::thread::Builder::new()
-            .name("squeeze-events".into())
+            .name("quasar-events".into())
             .spawn(move || pump.run(rx))
             .expect("could not start the event thread");
         Emitter { tx }
@@ -430,7 +430,7 @@ mod tests {
         em.send(Msg::HoldJob);
         em.send(Msg::Job(Event::FileDone {
             path: "/x/a.jpg".into(),
-            outcome: squeeze_core::Outcome::Skipped(squeeze_core::SkipReason::NotSmaller),
+            outcome: quasar_core::Outcome::Skipped(quasar_core::SkipReason::NotSmaller),
         }));
         em.boundary(ServiceEvent::BackupProgress(BackupProgress {
             stage: BackupStage::Verified,

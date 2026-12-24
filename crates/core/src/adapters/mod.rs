@@ -165,7 +165,7 @@ mod windows_argv_tests {
         if missing.is_empty() {
             return true;
         }
-        assert!(std::env::var("SQUEEZE_REQUIRE_TOOLS").as_deref() != Ok("1"), "missing tools: {missing:?}");
+        assert!(std::env::var("QUASAR_REQUIRE_TOOLS").as_deref() != Ok("1"), "missing tools: {missing:?}");
         eprintln!("SKIPPED: missing tools {missing:?}");
         false
     }

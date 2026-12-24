@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Downloads, verifies and installs the Windows sidecar tools Squeeze bundles.
+  Downloads, verifies and installs the Windows sidecar tools quasar bundles.
 
 .DESCRIPTION
   Reads scripts/sidecars.lock.json (pinned versions, URLs and SHA256 hashes)
@@ -8,12 +8,12 @@
 
       src-tauri/binaries/<tool>-x86_64-pc-windows-msvc.exe
 
-  for every tool in squeeze_core::tool::ALL_TOOLS (ffmpeg, ffprobe, exiftool,
+  for every tool in quasar_core::tool::ALL_TOOLS (ffmpeg, ffprobe, exiftool,
   cjpeg, djpeg, jpegtran, oxipng, pngquant, cwebp, heif-enc,
   heif-dec, tiffcp). Files a tool needs next to it at run time (DLLs, the
   exiftool_files Perl runtime) go to src-tauri/binaries/runtime/, and the
   script writes src-tauri/tauri.sidecar-runtime.conf.json, which bundles them
-  at the install root (next to squeeze.exe and the tools). Licence files found
+  at the install root (next to quasar.exe and the tools). Licence files found
   in the archives are copied to src-tauri/licenses/<package>/.
 
   Safety rules:
@@ -53,7 +53,7 @@
   Do not run the installed tools' version query.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\fetch-sidecars.ps1 -LocalToolDir C:\squeeze-tools
+  powershell -ExecutionPolicy Bypass -File scripts\fetch-sidecars.ps1 -LocalToolDir C:\quasar-tools
 #>
 [CmdletBinding()]
 param(
@@ -79,7 +79,7 @@ $LicenseDir = Join-Path $TauriDir 'licenses'
 $RuntimeConf = Join-Path $TauriDir 'tauri.sidecar-runtime.conf.json'
 $ManifestPath = Join-Path $BinDir 'sidecars.manifest.json'
 
-# The tools Squeeze runs; must equal squeeze_core::tool::ALL_TOOLS.
+# The tools quasar runs; must equal quasar_core::tool::ALL_TOOLS.
 $AllTools = @('ffmpeg', 'ffprobe', 'exiftool', 'cjpeg', 'djpeg', 'jpegtran', 'oxipng', 'pngquant', 'cwebp',
   'heif-enc', 'heif-dec', 'tiffcp')
 
@@ -127,7 +127,7 @@ foreach ($p in $lock.packages) { $provided += @($p.provides.PSObject.Properties.
 $missing = @($AllTools | Where-Object { $provided -notcontains $_ })
 $extra = @($provided | Where-Object { $AllTools -notcontains $_ })
 if ($missing.Count -or $extra.Count) {
-  Fail "the lock must provide exactly the tools Squeeze runs. Missing: $($missing -join ', '); not used: $($extra -join ', ')"
+  Fail "the lock must provide exactly the tools quasar runs. Missing: $($missing -join ', '); not used: $($extra -join ', ')"
 }
 
 $packages = @($lock.packages)
@@ -190,7 +190,7 @@ foreach ($p in $packages) {
     if (-not (Test-Path -LiteralPath $file)) {
       Write-Host "   downloading $($p.url)"
       $tmp = "$file.partial"
-      Invoke-WebRequest -Uri $p.url -OutFile $tmp -UseBasicParsing -UserAgent 'squeeze-fetch-sidecars'
+      Invoke-WebRequest -Uri $p.url -OutFile $tmp -UseBasicParsing -UserAgent 'quasar-fetch-sidecars'
       Move-Item -LiteralPath $tmp -Destination $file -Force
     }
     $hash = Get-Sha256 $file

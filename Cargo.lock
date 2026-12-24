@@ -2325,6 +2325,57 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "quasar-app"
+version = "3.1.0"
+dependencies = [
+ "quasar-core",
+ "quasar-service",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tempfile",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "quasar-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "crc32fast",
+ "filetime",
+ "image",
+ "infer",
+ "jpeg-encoder",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "walkdir 3.1.1",
+ "windows-sys 0.61.2",
+ "zip",
+ "zune-jpeg 0.4.21",
+]
+
+[[package]]
+name = "quasar-service"
+version = "0.1.0"
+dependencies = [
+ "filetime",
+ "image",
+ "quasar-core",
+ "quasar-service",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2764,57 +2815,6 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 7.0.8",
-]
-
-[[package]]
-name = "squeeze-app"
-version = "3.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "squeeze-core",
- "squeeze-service",
- "tauri",
- "tauri-build",
- "tempfile",
- "windows",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "squeeze-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "crc32fast",
- "filetime",
- "image",
- "infer",
- "jpeg-encoder",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "walkdir 3.1.1",
- "windows-sys 0.61.2",
- "zip",
- "zune-jpeg 0.4.21",
-]
-
-[[package]]
-name = "squeeze-service"
-version = "0.1.0"
-dependencies = [
- "filetime",
- "image",
- "serde",
- "serde_json",
- "sha2",
- "squeeze-core",
- "squeeze-service",
- "tempfile",
- "zip",
 ]
 
 [[package]]

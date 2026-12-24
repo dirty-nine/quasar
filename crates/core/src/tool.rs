@@ -8,7 +8,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 /// Env var overriding the bundled-sidecar directory.
-pub const SIDECAR_DIR_ENV: &str = "SQUEEZE_SIDECAR_DIR";
+pub const SIDECAR_DIR_ENV: &str = "QUASAR_SIDECAR_DIR";
 
 /// A command-line sidecar program (ffmpeg, oxipng, ...).
 #[derive(Debug, Clone, Copy)]
@@ -52,7 +52,7 @@ fn candidates(dir: &Path, name: &str) -> Vec<PathBuf> {
 }
 
 impl Tool {
-    /// The directory searched for bundled sidecars: `SQUEEZE_SIDECAR_DIR`
+    /// The directory searched for bundled sidecars: `QUASAR_SIDECAR_DIR`
     /// if set, else `sidecars/` next to the current executable.
     fn sidecar_dir() -> Option<PathBuf> {
         if let Some(d) = std::env::var_os(SIDECAR_DIR_ENV) {

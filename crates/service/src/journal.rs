@@ -1,4 +1,4 @@
-//! Read-only view of a scheduler journal (see `squeeze_core::scheduler`):
+//! Read-only view of a scheduler journal (see `quasar_core::scheduler`):
 //! whole-run totals across resumed sessions, and whether the run can be
 //! resumed.
 //!
@@ -7,8 +7,8 @@
 
 use crate::dto::SessionTotals;
 use serde::Deserialize;
-use squeeze_core::scheduler::BackupState;
-use squeeze_core::{FileEntry, Outcome, SkipReason};
+use quasar_core::scheduler::BackupState;
+use quasar_core::{FileEntry, Outcome, SkipReason};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -60,7 +60,7 @@ impl JournalView {
             return None;
         };
         // Same rule as the scheduler: another version cannot be resumed.
-        if version != squeeze_core::scheduler::JOURNAL_VERSION {
+        if version != quasar_core::scheduler::JOURNAL_VERSION {
             return None;
         }
         let mut v = JournalView { started_at, backup, files, results: HashMap::new(), complete: false };
@@ -126,9 +126,9 @@ mod tests {
     fn only_the_current_journal_version_is_read() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("j.jsonl");
-        std::fs::write(&p, header(squeeze_core::scheduler::JOURNAL_VERSION)).unwrap();
+        std::fs::write(&p, header(quasar_core::scheduler::JOURNAL_VERSION)).unwrap();
         assert!(JournalView::read(&p).is_some());
-        std::fs::write(&p, header(squeeze_core::scheduler::JOURNAL_VERSION + 1)).unwrap();
+        std::fs::write(&p, header(quasar_core::scheduler::JOURNAL_VERSION + 1)).unwrap();
         assert!(JournalView::read(&p).is_none());
     }
 }

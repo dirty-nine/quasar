@@ -1,5 +1,5 @@
-//! Squeeze desktop shell: Tauri 2 commands and events over
-//! [`squeeze_service::Service`].
+//! quasar desktop shell: Tauri 2 commands and events over
+//! [`quasar_service::Service`].
 //!
 //! Every command is a thin wrapper: it runs the service method on a blocking
 //! thread (scans, backups and restores take long) and returns its result or
@@ -22,11 +22,11 @@ compile_error!(
 
 mod picker;
 
-use squeeze_service::{
+use quasar_service::{
     display_path, BackupChoice, Comparison, ResumeInfo, RestoreReport, RunStarted, ScanReport, UndoInfo, Service, ServiceConfig,
     ServiceError, StateInfo,
 };
-use squeeze_core::Settings;
+use quasar_core::Settings;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -56,8 +56,8 @@ pub const COMMANDS: &[&str] = &[
     "activity",
 ];
 
-/// Every event the UI can `listen` to (payload types in `squeeze_service::dto`).
-pub const EVENTS: &[&str] = squeeze_service::EVENT_NAMES;
+/// Every event the UI can `listen` to (payload types in `quasar_service::dto`).
+pub const EVENTS: &[&str] = quasar_service::EVENT_NAMES;
 
 type CmdResult<T> = Result<T, ServiceError>;
 
@@ -65,7 +65,7 @@ type CmdResult<T> = Result<T, ServiceError>;
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> CmdResult<T> + Send + 'static) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| ServiceError::new(squeeze_service::error::INTERNAL, format!("command failed: {e}")))?
+        .map_err(|e| ServiceError::new(quasar_service::error::INTERNAL, format!("command failed: {e}")))?
 }
 
 fn svc(s: &State<'_, Service>) -> Service {
@@ -88,8 +88,8 @@ async fn pick<R: Runtime>(app: AppHandle<R>, folder: bool) -> CmdResult<Vec<Stri
     let owner = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize);
     blocking(move || match picker::pick(owner, folder) {
         Ok(picker::Picked::Paths(p)) => Ok(p.iter().map(|p| display_path(std::path::Path::new(p))).collect()),
-        Ok(picker::Picked::NotOnThisPc) => Err(ServiceError::new(squeeze_service::error::NOT_ON_PC, "Copy these to your PC first.")),
-        Err(e) => Err(ServiceError::new(squeeze_service::error::INTERNAL, format!("could not open the picker: {e}"))),
+        Ok(picker::Picked::NotOnThisPc) => Err(ServiceError::new(quasar_service::error::NOT_ON_PC, "Copy these to your PC first.")),
+        Err(e) => Err(ServiceError::new(quasar_service::error::INTERNAL, format!("could not open the picker: {e}"))),
     })
     .await
 }
@@ -213,7 +213,7 @@ fn activity(service: State<'_, Service>) -> Option<(&'static str, Option<u8>)> {
 /// easily left overnight. The screen may still turn off.
 #[cfg(windows)]
 fn stay_awake_while_working(service: Service) {
-    use squeeze_service::Phase;
+    use quasar_service::Phase;
     use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
     // One thread of its own: Windows ties the request to the calling thread.
     std::thread::spawn(move || loop {
@@ -442,11 +442,11 @@ mod tests {
         // without them lossy PNG falls back to lossless oxipng and GIFs are left as they are.
         const NOT_BUNDLED: &[&str] = &["pngquant", "gifsicle"];
         let mut wanted: Vec<String> =
-            squeeze_core::tool::ALL_TOOLS.iter().filter(|t| !NOT_BUNDLED.contains(t)).map(|s| s.to_string()).collect();
+            quasar_core::tool::ALL_TOOLS.iter().filter(|t| !NOT_BUNDLED.contains(t)).map(|s| s.to_string()).collect();
         wanted.sort();
-        assert_eq!(bundled, wanted, "tauri.sidecars.conf.json must list squeeze_core::tool::ALL_TOOLS minus NOT_BUNDLED");
+        assert_eq!(bundled, wanted, "tauri.sidecars.conf.json must list quasar_core::tool::ALL_TOOLS minus NOT_BUNDLED");
         let readme = include_str!("../binaries/README.md");
-        for t in squeeze_core::tool::ALL_TOOLS.iter().filter(|t| !NOT_BUNDLED.contains(t)) {
+        for t in quasar_core::tool::ALL_TOOLS.iter().filter(|t| !NOT_BUNDLED.contains(t)) {
             assert!(readme.contains(&format!("\n{t}-x86_64-pc-windows-msvc.exe")), "README misses {t}");
         }
         assert!(!readme.contains("dwebp"));
@@ -601,11 +601,11 @@ mod tests {
             }
         }
         provided.sort();
-        let mut wanted: Vec<String> = squeeze_core::tool::ALL_TOOLS.iter().map(|s| s.to_string()).collect();
+        let mut wanted: Vec<String> = quasar_core::tool::ALL_TOOLS.iter().map(|s| s.to_string()).collect();
         wanted.sort();
         assert_eq!(provided, wanted);
         let ps1 = include_str!("../../scripts/fetch-sidecars.ps1");
-        for t in squeeze_core::tool::ALL_TOOLS {
+        for t in quasar_core::tool::ALL_TOOLS {
             assert!(ps1.contains(&format!("'{t}'")), "fetch-sidecars.ps1 $AllTools misses {t}");
         }
     }
@@ -625,7 +625,7 @@ mod tests {
         let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
         for target in ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"] {
             let out = std::process::Command::new(&cargo)
-                .args(["tree", "-q", "--offline", "--manifest-path", manifest, "-p", "squeeze-app", "--target", target])
+                .args(["tree", "-q", "--offline", "--manifest-path", manifest, "-p", "quasar-app", "--target", target])
                 .args(["-e", "normal,build", "--prefix", "none"])
                 .output();
             let Ok(out) = out else {
@@ -635,12 +635,12 @@ mod tests {
             assert!(out.status.success(), "cargo tree failed: {}", String::from_utf8_lossy(&out.stderr));
             let tree = String::from_utf8_lossy(&out.stdout);
             let names: std::collections::BTreeSet<&str> = tree.lines().filter_map(|l| l.split(" v").next()).collect();
-            assert!(names.contains("tauri") && names.contains("squeeze-core"), "unexpected tree output");
+            assert!(names.contains("tauri") && names.contains("quasar-core"), "unexpected tree output");
             let hits: Vec<&&str> = denied.iter().filter(|d| names.contains(**d)).collect();
             assert!(hits.is_empty(), "network-capable crates in the {target} build: {hits:?}");
         }
         let feats = std::process::Command::new(&cargo)
-            .args(["tree", "-q", "--offline", "--manifest-path", manifest, "-p", "squeeze-app"])
+            .args(["tree", "-q", "--offline", "--manifest-path", manifest, "-p", "quasar-app"])
             .args(["--target", "x86_64-pc-windows-msvc", "-e", "features", "-i", "tokio"])
             .output()
             .unwrap();

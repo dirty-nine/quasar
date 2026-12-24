@@ -42,7 +42,7 @@ pub fn is_backup_zip(name: &str) -> bool {
 /// restore (`.name.squeeze-...`, see [`crate::pipeline::TEMP_MARKER`]). Such
 /// leftovers are reported as [`FileKind::Other`] and never compressed or
 /// backed up; leftover work folders are not walked into.
-pub fn is_squeeze_temp(name: &str) -> bool {
+pub fn is_quasar_temp(name: &str) -> bool {
     name.starts_with('.') && name[1..].contains(crate::pipeline::TEMP_MARKER)
 }
 
@@ -205,7 +205,7 @@ fn walk_folder(root: &Path, recursive: bool, read_content: bool, cancel: Option<
             }
             continue;
         }
-        if is_dir && is_squeeze_temp(&entry.file_name().to_string_lossy()) {
+        if is_dir && is_quasar_temp(&entry.file_name().to_string_lossy()) {
             it.skip_current_dir();
             continue;
         }
@@ -225,7 +225,7 @@ fn walk_folder(root: &Path, recursive: bool, read_content: bool, cancel: Option<
         };
         let ext_raw = entry.path().extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let (kind, ext) =
-            if is_squeeze_temp(&name) { (FileKind::Other, ext_raw) } else { classify(entry.path(), &ext_raw, read_content) };
+            if is_quasar_temp(&name) { (FileKind::Other, ext_raw) } else { classify(entry.path(), &ext_raw, read_content) };
         out.push(FileEntry {
             path: entry.path().to_path_buf(),
             kind,

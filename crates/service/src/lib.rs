@@ -1,8 +1,8 @@
-//! The command layer of Squeeze, free of Tauri so it is fully testable.
+//! The command layer of quasar, free of Tauri so it is fully testable.
 //!
 //! [`Service`] owns the single-run state machine (see [`Phase`]) and turns
-//! `squeeze_core` calls into JSON-friendly results ([`dto`]) and events
-//! ([`ServiceEvent`]). The Tauri crate (`squeeze-app`) only wraps each method
+//! `quasar_core` calls into JSON-friendly results ([`dto`]) and events
+//! ([`ServiceEvent`]). The Tauri crate (`quasar-app`) only wraps each method
 //! in a `#[tauri::command]` and forwards events with `app.emit`.
 //!
 //! # Safety rules enforced here
@@ -35,12 +35,12 @@ use error as code;
 use events::{Emitter, Msg};
 use journal::JournalView;
 use sha2::{Digest, Sha256};
-use squeeze_core::backup::{self, BackupHooks, BackupInfo};
-use squeeze_core::compressor::Registry;
-use squeeze_core::presets;
-use squeeze_core::scan;
-use squeeze_core::scheduler::{self, BackupState, Job, JobControl, StopReason, Summary};
-use squeeze_core::{adapters, FileEntry, FileKind, Mode, Settings};
+use quasar_core::backup::{self, BackupHooks, BackupInfo};
+use quasar_core::compressor::Registry;
+use quasar_core::presets;
+use quasar_core::scan;
+use quasar_core::scheduler::{self, BackupState, Job, JobControl, StopReason, Summary};
+use quasar_core::{adapters, FileEntry, FileKind, Mode, Settings};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -62,7 +62,7 @@ pub struct ServiceConfig {
     /// App config: `last.json` and `presets/`.
     pub config_dir: PathBuf,
     /// Directory holding the bundled sidecar tools. When set and the
-    /// `SQUEEZE_SIDECAR_DIR` environment variable is not, the variable is
+    /// `QUASAR_SIDECAR_DIR` environment variable is not, the variable is
     /// set to it, so `Tool::locate` searches it first (then `PATH`). An
     /// existing variable (a developer override) wins.
     pub sidecar_dir: Option<PathBuf>,
@@ -319,10 +319,10 @@ fn summarize(folder: &Path, s: &Summary, view: Option<&JournalView>, resumed: bo
             let mut failed = Vec::new();
             for f in &v.files {
                 match v.results.get(&f.path) {
-                    Some(squeeze_core::Outcome::Skipped(r)) if *r != squeeze_core::SkipReason::Cancelled => {
+                    Some(quasar_core::Outcome::Skipped(r)) if *r != quasar_core::SkipReason::Cancelled => {
                         skipped.push(SkippedFile { path: display_path(&f.path), reason: skip_reason_code(*r).into() })
                     }
-                    Some(squeeze_core::Outcome::Failed(m)) => {
+                    Some(quasar_core::Outcome::Failed(m)) => {
                         failed.push(PathMessage { path: display_path(&f.path), message: m.clone() })
                     }
                     _ => {}
@@ -419,16 +419,16 @@ impl Service {
     /// A service with a given registry (tests inject scripted compressors).
     pub fn with_registry(cfg: ServiceConfig, reg: Arc<Registry>, sink: Sink) -> Service {
         if let Some(dir) = &cfg.sidecar_dir {
-            if std::env::var_os(squeeze_core::tool::SIDECAR_DIR_ENV).is_none() {
-                std::env::set_var(squeeze_core::tool::SIDECAR_DIR_ENV, dir);
+            if std::env::var_os(quasar_core::tool::SIDECAR_DIR_ENV).is_none() {
+                std::env::set_var(quasar_core::tool::SIDECAR_DIR_ENV, dir);
             }
         }
         // Plain-path work folder for the C tools on Windows (see
-        // squeeze_core::tool_paths): the app's data folder first, so photos
+        // quasar_core::tool_paths): the app's data folder first, so photos
         // copied there stay in the user's own profile when it is ASCII.
         let mut roots = vec![cfg.data_dir.join("work")];
-        roots.extend(squeeze_core::tool_paths::default_candidates());
-        squeeze_core::tool_paths::init_work_root(&roots);
+        roots.extend(quasar_core::tool_paths::default_candidates());
+        quasar_core::tool_paths::init_work_root(&roots);
         let em = Emitter::spawn(sink, cfg.progress_interval);
         Service(Arc::new(Shared {
             cfg,
@@ -516,7 +516,7 @@ impl Service {
 
     /// The long step running right now ("Shrinking a video", 34), if any.
     pub fn activity(&self) -> Option<(&'static str, Option<u8>)> {
-        squeeze_core::activity::current()
+        quasar_core::activity::current()
     }
 
     pub fn get_state(&self) -> StateInfo {
@@ -832,7 +832,7 @@ impl Service {
         let backup_state = l.backup.clone();
         let resumed = l.resumed;
         let earlier_done = l.already_done;
-        let spawned = std::thread::Builder::new().name("squeeze-run".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("quasar-run".into()).spawn(move || {
             let Ok(job) = job_rx.recv() else { return };
             let dto = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 hook!(me, in_run_thread);
@@ -884,7 +884,7 @@ impl Service {
                     }
                 }
                 return Err(match e {
-                    squeeze_core::Error::Backup(m) => ServiceError::new(
+                    quasar_core::Error::Backup(m) => ServiceError::new(
                         code::BACKUP_FAILED,
                         match l.backup.zip() {
                             Some(z) if !l.resumed => format!(
@@ -1262,14 +1262,14 @@ impl Service {
             let _ = tx.send(Msg::Undo(Count { done, total }));
         };
         let rep = backup::restore(info, folder, progress).map_err(|e| match e {
-            squeeze_core::Error::Backup(m) if m.contains("this backup was made of") => ServiceError::new(
+            quasar_core::Error::Backup(m) if m.contains("this backup was made of") => ServiceError::new(
                 code::UNDO_UNAVAILABLE,
                 format!(
                     "{m}. The backup only restores to the folder it was made from: if you moved or renamed \
                      the folder, move it back (or rename it back) and try Undo again."
                 ),
             ),
-            squeeze_core::Error::Backup(m) => {
+            quasar_core::Error::Backup(m) => {
                 ServiceError::new(code::RESTORE_FAILED, format!("Undo could not run, nothing was restored: {m}"))
             }
             e => ServiceError::new(code::RESTORE_FAILED, format!("Undo could not run, nothing was restored: {e}")),

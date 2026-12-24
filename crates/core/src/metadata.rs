@@ -62,7 +62,7 @@ fn new_argfile() -> std::io::Result<tempfile::NamedTempFile> {
 }
 
 fn new_argfile_in(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
-    tempfile::Builder::new().prefix("squeeze-exiftool-").suffix(".args").rand_bytes(16).tempfile_in(dir)
+    tempfile::Builder::new().prefix("quasar-exiftool-").suffix(".args").rand_bytes(16).tempfile_in(dir)
 }
 
 #[cfg(test)]
@@ -193,10 +193,10 @@ mod tests {
         assert_eq!(real.path().parent().unwrap(), std::env::temp_dir());
         drop(real);
         let name = na.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("squeeze-exiftool-") && name.ends_with(".args"), "{name}");
+        assert!(name.starts_with("quasar-exiftool-") && name.ends_with(".args"), "{name}");
         // Random part, not the (guessable) pid or a counter.
         assert!(!name.contains(&std::process::id().to_string()), "{name}");
-        assert!(name.len() >= "squeeze-exiftool-".len() + 10 + ".args".len(), "{name}");
+        assert!(name.len() >= "quasar-exiftool-".len() + 10 + ".args".len(), "{name}");
         assert_eq!(std::fs::read_to_string(&na).unwrap(), "-Artist=Zoë\n");
         #[cfg(unix)]
         {
@@ -251,7 +251,7 @@ mod tests {
             std::fs::read_dir(std::env::temp_dir())
                 .unwrap()
                 .filter_map(|e| e.ok())
-                .filter(|e| e.file_name().to_string_lossy().starts_with("squeeze-exiftool-"))
+                .filter(|e| e.file_name().to_string_lossy().starts_with("quasar-exiftool-"))
                 .filter(|e| e.metadata().is_ok_and(|m| m.modified().is_ok_and(|t| t >= started)))
                 .map(|e| e.file_name())
                 .collect()

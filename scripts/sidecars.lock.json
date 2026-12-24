@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "comment": [
-    "Pinned Windows (x86_64) builds of every sidecar tool Squeeze runs (squeeze_core::tool::ALL_TOOLS).",
+    "Pinned Windows (x86_64) builds of every sidecar tool quasar runs (quasar_core::tool::ALL_TOOLS).",
     "Read by scripts/fetch-sidecars.ps1 and re-checked by scripts/verify-lock.sh.",
     "A package whose sha256 is null is NOT verified: fetch-sidecars.ps1 refuses it unless -AllowUnverified is",
     "passed, and then prints the hash it computed so it can be checked and written here. A sha256 that does not",
@@ -84,7 +84,7 @@
       "runtime": [
         "jpeg62.dll"
       ],
-      "stand_in_note": "Squeeze's plan names mozjpeg. mozjpeg publishes no official Windows binaries, so libjpeg-turbo's cjpeg/djpeg/jpegtran stand in (same command line; output somewhat larger than mozjpeg at equal quality). To ship mozjpeg instead, build it (CMake + MSVC), put cjpeg.exe/djpeg.exe/jpegtran.exe (+ jpeg62.dll if not static) in -LocalToolDir and change 'url' to null and 'build' accordingly.",
+      "stand_in_note": "quasar's plan names mozjpeg. mozjpeg publishes no official Windows binaries, so libjpeg-turbo's cjpeg/djpeg/jpegtran stand in (same command line; output somewhat larger than mozjpeg at equal quality). To ship mozjpeg instead, build it (CMake + MSVC), put cjpeg.exe/djpeg.exe/jpegtran.exe (+ jpeg62.dll if not static) in -LocalToolDir and change 'url' to null and 'build' accordingly.",
       "license": "IJG License + BSD-3-Clause (libjpeg-turbo) + Zlib (SIMD code). The IJG license requires the statement 'this software is based in part on the work of the Independent JPEG Group' in the documentation (see THIRD_PARTY.md).",
       "license_files": [
         "LICENSE.md",
