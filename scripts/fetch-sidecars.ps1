@@ -270,6 +270,14 @@ foreach ($p in $packages) {
   }
 }
 
+# --- Visual C++ runtime ----------------------------------------------------
+# libjpeg-turbo and oxipng need it, and a PC without the redistributable has none.
+$crt = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\vcruntime140.dll",
+  "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\vcruntime140.dll" -ErrorAction SilentlyContinue |
+  Sort-Object { $_.VersionInfo.FileVersionRaw } | Select-Object -Last 1
+if (-not $crt) { Fail 'vcruntime140.dll not found: install the Visual Studio C++ Build Tools' }
+Add-Runtime $crt.FullName 'visual-cpp-redistributable'
+
 # --- Tauri config that bundles the runtime files at the install root -------
 $resources = [ordered]@{}
 foreach ($name in $manifest.runtime.Keys) {
