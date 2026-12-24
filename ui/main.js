@@ -75,7 +75,8 @@ function setState(s) {
   c2.setAttribute('aria-label', s === 'idle' ? 'Start compressing' : s === 'working' ? 'Pause compression' : 'Compression paused');
 }
 const pct = () => { const r = F.run; return r && r.total ? Math.round(r.done / r.total * 100) : 0; };
-const mapP = (done, total) => (total ? 0.05 + 0.95 * Math.min(1, done / total) : 0.05);
+// A running job stops at 0.65, so photos are still in orbit until it has really finished; the rest are swallowed then.
+const mapP = (done, total) => (total ? 0.05 + 0.6 * Math.min(1, done / total) : 0.05);
 function pausedCard(text) {
   const r = F.run || { done: 0, total: 0, saved: 0 };
   $('#ptxt').textContent = text || `${pct()}% done  ·  ${r.saved > 1024 ? fmtS(r.saved) + ' saved so far' : 'nothing saved yet'}`;
@@ -366,7 +367,7 @@ function fit() { const s = API.win ? Math.min(innerWidth / W, innerHeight / H) :
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (state === 'working' || (state === 'paused' && F.finishing)) {
-    pd += (pt - pd) * (1 - Math.exp(-dt * (F.finishing ? 30 : 3.2))); p = clamp(pd); E = ease(p);
+    pd += (pt - pd) * (1 - Math.exp(-dt * 3.2)); p = clamp(pd); E = ease(p);
     shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = f.num; view.unit = f.unit;
     if (F.finishing && pd > .985) showDone();
   } else if (state === 'paused') { p = clamp(pd); E = ease(p); shown += (shownTarget - shown) * (1 - Math.exp(-dt * 5)); const f = fmt(shown); view.num = F.scan ? f.num : '…'; view.unit = f.unit; }
