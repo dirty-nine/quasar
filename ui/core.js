@@ -2,7 +2,7 @@ const W = 900, H = 620, GS = 2, $ = s => document.querySelector(s);
 const c2 = $('#c2'), ctx = c2.getContext('2d'), glc = $('#gl'), gl = glc.getContext('webgl');
 glc.width = W*GS; glc.height = H*GS;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let cur = 'hole', state = 'idle', p = 0, t0 = 0, tw = 0, mx = 450, my = 300, sx = 450, sy = 300, E = 0;
+let state = 'idle', p = 0, t0 = 0, tw = 0, mx = 450, my = 300, sx = 450, sy = 300, E = 0;
 const PI = Math.PI, TAU = PI*2;
 const lerp = (a, b, k) => a + (b - a) * k, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const ease = k => k < .5 ? 4*k*k*k : 1 - Math.pow(-2*k+2, 3)/2;

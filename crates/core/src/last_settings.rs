@@ -34,11 +34,6 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(res?)
 }
 
-fn write_settings(path: &Path, s: &Settings) -> Result<()> {
-    let json = serde_json::to_vec_pretty(s).map_err(|e| invalid(e.to_string()))?;
-    atomic_write(path, &json)
-}
-
 /// Last-used settings; missing or corrupt file gives the defaults.
 pub fn load_last(dir: &Path) -> Settings {
     fs::read(dir.join("last.json"))
@@ -48,5 +43,6 @@ pub fn load_last(dir: &Path) -> Settings {
 }
 
 pub fn save_last(dir: &Path, s: &Settings) -> Result<()> {
-    write_settings(&dir.join("last.json"), s)
+    let json = serde_json::to_vec_pretty(s).map_err(|e| invalid(e.to_string()))?;
+    atomic_write(&dir.join("last.json"), &json)
 }

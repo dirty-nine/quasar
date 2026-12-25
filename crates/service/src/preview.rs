@@ -111,7 +111,7 @@ pub(crate) fn thumbnails(folder: &Path, recursive: bool, picks: Option<Vec<std::
     let (mut images, mut videos): (Vec<FileEntry>, Vec<FileEntry>) = all
         .into_iter()
         .filter(|e| matches!(e.kind, FileKind::Image | FileKind::Video) && e.size < 1 << 30)
-        .filter(|e| picks.as_ref().map_or(true, |p| p.iter().any(|x| e.path.starts_with(x))))
+        .filter(|e| picks.as_ref().is_none_or(|p| p.iter().any(|x| e.path.starts_with(x))))
         .partition(|e| e.kind == FileKind::Image);
     shuffle(&mut images);
     shuffle(&mut videos);

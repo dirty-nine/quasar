@@ -37,7 +37,7 @@ use journal::JournalView;
 use sha2::{Digest, Sha256};
 use quasar_core::backup::{self, BackupHooks, BackupInfo};
 use quasar_core::compressor::Registry;
-use quasar_core::presets;
+use quasar_core::last_settings;
 use quasar_core::scan;
 use quasar_core::scheduler::{self, BackupState, Job, JobControl, StopReason, Summary};
 use quasar_core::{adapters, FileEntry, FileKind, Mode, Settings};
@@ -59,7 +59,7 @@ the backup zip itself stays where it is.";
 pub struct ServiceConfig {
     /// App data: scan indexes (`index/`) and run journals (`journals/`).
     pub data_dir: PathBuf,
-    /// App config: `last.json` and `presets/`.
+    /// App config: `last.json`.
     pub config_dir: PathBuf,
     /// Directory holding the bundled sidecar tools. When set and the
     /// `QUASAR_SIDECAR_DIR` environment variable is not, the variable is
@@ -532,13 +532,13 @@ impl Service {
     }
 
     pub fn get_settings(&self) -> Settings {
-        presets::load_last(&self.0.cfg.config_dir)
+        last_settings::load_last(&self.0.cfg.config_dir)
     }
 
     pub fn save_settings(&self, s: &Settings) -> ServiceResult<()> {
         fs::create_dir_all(&self.0.cfg.config_dir)
             .map_err(|e| io_err(code::IO, "Cannot create", &self.0.cfg.config_dir, e))?;
-        presets::save_last(&self.0.cfg.config_dir, s).map_err(|e| ServiceError::new(code::IO, e.to_string()))
+        last_settings::save_last(&self.0.cfg.config_dir, s).map_err(|e| ServiceError::new(code::IO, e.to_string()))
     }
 
     // ------------------------------------------------------------- scan
@@ -1109,7 +1109,7 @@ impl Service {
             return Err(ServiceError::new(code::INTERNAL, "The safety copy is not a zip file, so it was left alone."));
         }
         remove_if_exists(&zip).map_err(|e| io_err(code::IO, "Cannot delete the safety copy", &zip, e))?;
-        if let Some(last) = lock(&self.0.state).last.as_mut().filter(|l| canon.as_ref().map_or(true, |c| &l.folder == c)) {
+        if let Some(last) = lock(&self.0.state).last.as_mut().filter(|l| canon.as_ref().is_none_or(|c| &l.folder == c)) {
             last.summary.undo_available = false;
             last.deleted = true;
         }
